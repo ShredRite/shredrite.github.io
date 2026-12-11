@@ -2751,7 +2751,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-11.3';
+const APP_VERSION = '2026-12-11.4';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -5595,7 +5595,7 @@ function sendPaymentMessage() {
   let waMsg = '';
   if (c.paymentMethod === 'PayNow') {
     const cInst = (getToggle('toggle-collect-type') || currentPickup.customerType) === 'Institution' || !!currentPickup.certNum;
-    waMsg = `Salam ${currentPickup.name}, here is your invoice.\n\nPlease pay *$${c.totalDue.toFixed(2)}* via PayNow to ${payNowTarget(c.paynowTo)}.${tipTotalsLine(c.totalDue, c.tips, cInst)}\n\nJazakAllahu khairan!`;
+    waMsg = `Salam ${currentPickup.name}, here is your invoice.\n\nPlease pay *$${c.totalDue.toFixed(2)}* via PayNow to ${payNowTarget(c.paynowTo)}.${tipTotalsLine(c.totalDue, c.tips, cInst)}\n\nJazakAllahu khairan for trusting us with your items!`;
   } else {
     waMsg = `Salam ${currentPickup.name}, here is your invoice.\n\nTotal amount: *$${c.totalDue.toFixed(2)}* (Cash).\n\nJazakAllahu khairan!`;
   }
@@ -5627,8 +5627,7 @@ function updateTipInvite(tips) {
   const totalsEl = document.getElementById('r-tip-totals');
   const total = currentPickup && currentPickup._collection ? Number(currentPickup._collection.totalDue) : 0;
   if (totalsEl && total > 0) {
-    totalsEl.innerHTML = 'To add a tip, pay <strong style="color:var(--navy);">$' + (total + 3).toFixed(2) + '</strong> ($3), <strong style="color:var(--navy);">$'
-      + (total + 5).toFixed(2) + '</strong> ($5) or <strong style="color:var(--navy);">$' + (total + 10).toFixed(2) + '</strong> ($10).';
+    totalsEl.innerHTML = 'If you\'d like, make it <strong style="color:var(--navy);">$' + (total + 5).toFixed(2) + '</strong> with a $5 tip, or add any amount you wish.';
   }
   markQuickTip(tips);
 }
@@ -5637,8 +5636,8 @@ function updateTipInvite(tips) {
 function tipTotalsLine(total, tips, isInstitution) {
   total = Number(total) || 0;
   if (!TIP_INVITE_ON || isInstitution || Number(tips) > 0 || !(total > 0)) return '';
-  return '\n\nTo thank the team, you can pay $' + (total + 3).toFixed(2) + ', $' + (total + 5).toFixed(2)
-    + ' or $' + (total + 10).toFixed(2) + ' instead. That adds a $3, $5 or $10 tip, which goes to the people who shred your items.';
+  return '\n\nIf you\'d like to thank the team, you\'re welcome to make it *$' + (total + 5).toFixed(2)
+    + '*. The extra $5 goes to the people who handled your items. Any amount is appreciated, and it\'s entirely up to you.';
 }
 function markQuickTip(tips) {
   const v = Number(tips) || 0;
