@@ -770,6 +770,23 @@ textarea.form-input {
   margin: 8px 0;
 }
 
+.tip-quick {
+  flex: 1;
+  padding: 10px 0;
+  border: 1px solid var(--grey-200);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+  color: var(--navy);
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+}
+.tip-quick.active {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--white);
+}
+
 .receipt-subtotal,
 .receipt-fee-row,
 .receipt-tip-row {
@@ -1788,6 +1805,10 @@ textarea.form-input {
             <span class="amount" id="r-total"></span>
           </div>
 
+          <div id="r-tip-invite" class="hidden" style="margin-top:12px;padding:10px 12px;border:1px dashed #d8c48a;border-radius:8px;font-size:12px;line-height:1.45;color:#555;text-align:center;">
+            <strong style="color:var(--navy);">Thank the team?</strong> Every kitab is handled by hand and shredded fine. Tips go straight to the people who shred it.<br>Just add $3, $5 or $10 to your payment.
+          </div>
+
           <div class="receipt-payment" id="r-payment"></div>
           <div id="r-paynow-qr" class="hidden" style="text-align:center;margin-top:14px;">
             <div id="r-paynow-qr-code" style="display:block;width:176px;margin:0 auto;padding:8px;background:#fff;"></div>
@@ -1817,6 +1838,12 @@ textarea.form-input {
 
       <!-- Tip Edit Section (editable after invoice sent) -->
       <div id="tip-edit-section" style="background:var(--grey-50);border:1px solid var(--grey-200);border-radius:var(--radius-md);padding:14px 16px;margin-top:16px;">
+        <div id="tip-quick-row" style="display:flex;gap:8px;margin-bottom:10px;">
+          <button type="button" class="tip-quick" data-tip="0" onclick="setQuickTip(0)">No tip</button>
+          <button type="button" class="tip-quick" data-tip="3" onclick="setQuickTip(3)">$3</button>
+          <button type="button" class="tip-quick" data-tip="5" onclick="setQuickTip(5)">$5</button>
+          <button type="button" class="tip-quick" data-tip="10" onclick="setQuickTip(10)">$10</button>
+        </div>
         <div style="display:flex;align-items:center;gap:10px;">
           <label style="font-size:13px;font-weight:600;color:var(--grey-500);white-space:nowrap;">Tips ($)</label>
           <input type="number" id="r-tip-edit" inputmode="decimal" step="1" min="0" placeholder="0" value="0" style="flex:1;padding:10px 12px;border:1px solid var(--grey-200);border-radius:var(--radius-sm);font-size:15px;background:var(--white);">
@@ -5338,6 +5365,7 @@ function proceedGenerateReceipt() {
 
   // Set tip edit field to current value
   document.getElementById('r-tip-edit').value = tips || 0;
+  updateTipInvite(tips);
 
   showPage('receipt');
   scheduleReceiptImage();
@@ -5523,6 +5551,32 @@ function sendPaymentMessage() {
   }
 }
 
+/* ── Tips for the team ─────────────────────────────────────
+   11 Dec 2026: Hambali approved a gentle tip invite on the receipt.
+   Home customers only (never Institution / confidential B2B), and only while
+   no tip is recorded. Tips go to the shredding team. To stop it, set
+   TIP_INVITE_ON = false. The quick buttons on the receipt page are for him. */
+const TIP_INVITE_ON = true;
+function updateTipInvite(tips) {
+  const el = document.getElementById('r-tip-invite');
+  if (!el) return;
+  const isInst = (getToggle('toggle-collect-type') || (currentPickup && currentPickup.customerType)) === 'Institution'
+    || !!(currentPickup && currentPickup.certNum);
+  const show = TIP_INVITE_ON && !isInst && !(Number(tips) > 0);
+  el.classList.toggle('hidden', !show);
+  markQuickTip(tips);
+}
+function markQuickTip(tips) {
+  const v = Number(tips) || 0;
+  document.querySelectorAll('#tip-quick-row .tip-quick').forEach(b => {
+    b.classList.toggle('active', Number(b.dataset.tip) === v);
+  });
+}
+function setQuickTip(n) {
+  document.getElementById('r-tip-edit').value = n;
+  updateTipAmount();
+}
+
 function syncTipBackToForm() {
   const tipInput = document.getElementById('r-tip-edit');
   const formTip = document.getElementById('c-tips');
@@ -5549,6 +5603,7 @@ function updateTipAmount() {
   }
   document.getElementById('r-total').textContent = '$' + c.totalDue.toFixed(2);
   renderReceiptQR(c.paynowTo, c.totalDue);
+  updateTipInvite(newTips);
   scheduleReceiptImage();
 
 
