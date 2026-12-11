@@ -2751,7 +2751,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-11.4';
+const APP_VERSION = '2026-12-12.1';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -4320,6 +4320,7 @@ function sendConfirmation(list, index) {
   msg += `I will arrive at around *${timeStr}*.\n\n`;
   msg += `Can i confirm if this is the address for collection?:\n${b.address}\n\n`;
   msg += `Please have your items ready for weighing. Payment is via PayNow or cash.\n\n`;
+  msg += `Anything else to go? Framed ayat, Yasin booklets, old calendars, cassettes or confidential papers can come along on the same trip.\n\n`;
   msg += `If you are not at home, you can leave the items outside.\n\n`;
   msg += `JazakAllahu khairan!`;
 
