@@ -770,6 +770,22 @@ textarea.form-input {
   margin: 8px 0;
 }
 
+.express-tick {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 4px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--grey-200);
+  border-radius: var(--radius-sm);
+  background: var(--white);
+  font-size: 13px;
+  color: var(--navy);
+  cursor: pointer;
+}
+.express-tick input { width: 18px; height: 18px; margin-top: 2px; flex: none; }
+.express-tick small { color: var(--grey-500); }
+
 .tip-quick {
   flex: 1;
   padding: 10px 0;
@@ -1713,6 +1729,12 @@ textarea.form-input {
         <input type="number" id="c-discount" inputmode="decimal" step="1" min="0" placeholder="0" value="">
       </div>
 
+      <div class="discount-row" style="margin-top:8px;">
+        <label>Express ($)</label>
+        <input type="number" id="c-express" inputmode="decimal" step="1" min="0" placeholder="0" value="">
+        <button type="button" class="tip-quick" style="flex:none;padding:8px 12px;" onclick="document.getElementById('c-express').value = EXPRESS_FEE">+$20</button>
+      </div>
+
       <div class="form-group" style="margin-top:12px;">
         <label class="form-label">Remarks (optional, for your reference)</label>
         <textarea class="form-input" id="c-remarks" rows="2" placeholder="e.g. gate access, item condition, follow up needed"></textarea>
@@ -1788,6 +1810,10 @@ textarea.form-input {
           <div class="receipt-fee-row" id="r-fee-row">
             <span>Booking Fee</span>
             <span id="r-booking-fee"></span>
+          </div>
+          <div class="receipt-fee-row hidden" id="r-express-row">
+            <span>Express collection</span>
+            <span id="r-express"></span>
           </div>
           <div class="receipt-fee-row hidden" id="r-discount-row" style="color:var(--red);">
             <span>Discount</span>
@@ -1977,6 +2003,11 @@ textarea.form-input {
         <label class="form-label">Booking Fee ($)</label>
         <input type="number" class="form-input" id="b-fee" value="20" inputmode="decimal" step="1" min="0">
       </div>
+
+      <label class="express-tick" for="b-express">
+        <input type="checkbox" id="b-express">
+        <span><strong>Express collection (+$20)</strong><br><small>Collected within 3 days. Codes don't discount it.</small></span>
+      </label>
 
       <label class="form-label">Booking Paid?</label>
       <div class="toggle-group" id="toggle-booking-paid">
@@ -4527,6 +4558,14 @@ async function syncFromSheet(status) {
 async function syncCollectionToSheet(pickup, collectionData) {
   if (!SYNC_ENABLED) return;
 
+  // The sheet has no Express column yet: Express goes into Booking Fee so the
+  // sheet's total and the revenue figures count it, and the note records how
+  // much of that fee was Express. If the fee itself was paid online, only the
+  // Express part is still to collect.
+  const ex = Number(collectionData.express) || 0;
+  const feePaid = collectionData.bookingPaid === 'Yes';
+  const sheetFee = ex ? (feePaid ? ex : (Number(collectionData.bookingFee) || 0) + ex) : collectionData.bookingFee;
+  const sheetPaid = ex && feePaid ? 'No' : collectionData.bookingPaid;
   const body = {
     action: 'saveCollection',
     row: pickup.row || null,
@@ -4536,8 +4575,8 @@ async function syncCollectionToSheet(pickup, collectionData) {
     email: pickup.email,
     date: pickup.date,
     time: pickup.time,
-    bookingFee: collectionData.bookingFee,
-    bookingPaid: collectionData.bookingPaid,
+    bookingFee: sheetFee,
+    bookingPaid: sheetPaid,
     paper: collectionData.paper,
     frame: collectionData.frame,
     other: collectionData.other,
@@ -4545,7 +4584,8 @@ async function syncCollectionToSheet(pickup, collectionData) {
     tips: collectionData.tips,
     discount: collectionData.discount,
     paymentMethod: collectionData.paymentMethod,
-    notes: [collectionData.notes || '', collectionData.paynowTo === 'shredrite' ? 'PayNow to ShredRite UEN' : ''].filter(Boolean).join('; '),
+    notes: [collectionData.notes || '', collectionData.paynowTo === 'shredrite' ? 'PayNow to ShredRite UEN' : '',
+      ex ? 'Express: $' + ex : '', ex && feePaid ? 'Booking fee paid online' : ''].filter(Boolean).join('; '),
     referral: pickup.referral || '',
     customerType: getToggle('toggle-collect-type') || 'Home',
     paymentReceived: (collectionData.paymentMethod === 'Cash' || pickup.paymentStatus === 'Received') ? 'Yes' : 'No'
@@ -4801,6 +4841,7 @@ function renderPickups() {
           ${badgeHtml}
           ${b.rescheduled ? '<span class="badge" style="background:#FFF3E0;color:#E65100;">Rescheduled</span>' : ''}
           ${b.referral ? `<span class="badge" style="background:#FFF8E1;color:#7A5D00;">${esc(b.referral)}</span>` : ''}
+          ${expressFor(b) ? `<span class="badge" style="background:#E8F5E9;color:#1B5E20;">Express +$${expressFor(b)}</span>` : ''}
           ${b.phone ? `<span class="text-sm text-grey">${esc(b.phone)}</span>` : ''}
         </div>
         ${(!isCompleted && !isClosed) ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;border-top:1px solid var(--grey-100);padding-top:10px;" data-bid="${esc(b.id)}">
@@ -4857,7 +4898,9 @@ function viewCompleted(bookingId) {
   if (b.otherKg) rows += tr('Other', Number(b.otherKg).toFixed(1) + ' kg');
   if (b.netWeight) rows += tr('Net Weight', Number(b.netWeight).toFixed(1) + ' kg');
   if (b.serviceTotal) rows += tr('Service Total', '$' + Number(b.serviceTotal).toFixed(2));
-  if (b.bookingFee) rows += tr('Booking Fee', '$' + Number(b.bookingFee).toFixed(2));
+  const vEx = Number((String(b.notes || '').match(/Express:\s*\$([\d.]+)/i) || [])[1]) || 0;
+  if (b.bookingFee && Number(b.bookingFee) - vEx > 0) rows += tr('Booking Fee', '$' + (Number(b.bookingFee) - vEx).toFixed(2));
+  if (vEx) rows += tr('Express collection', '$' + vEx.toFixed(2));
   if (b.totalCollected) rows += `<tr><td style="padding:10px 0;font-weight:700;">Total Collected</td><td id="vc-total-cell" style="padding:10px 0;text-align:right;font-weight:700;color:var(--gold);">$${Number(b.totalCollected).toFixed(2)}</td></tr>`;
   if (b.paymentMethod) rows += tr('Payment Method', esc(b.paymentMethod));
   if (b.paymentMethod) {
@@ -5029,6 +5072,7 @@ function startCollection(bookingId) {
     document.getElementById(id).value = '';
   });
   document.getElementById('c-booking-fee').value = (currentPickup.bookingFee != null ? currentPickup.bookingFee : 20);
+  document.getElementById('c-express').value = expressFor(currentPickup) || '';
   document.getElementById('net-weight-display').textContent = '0.00 kg';
 
   // Reset weight entries
@@ -5074,7 +5118,11 @@ function editCompleted() {
   const discount = Number(pick(h.discount, discM ? discM[1] : 0)) || 0;
   document.getElementById('c-tips').value = tips ? tips : '';
   document.getElementById('c-discount').value = discount ? discount : '';
-  document.getElementById('c-booking-fee').value = pick(h.bookingFee, b.bookingFee != null ? b.bookingFee : 20);
+  // The sheet's Booking Fee holds the Express add-on too; the note says how much
+  const exM = String(b.notes || '').match(/Express:\s*\$([\d.]+)/i);
+  const sheetExpress = exM ? Number(exM[1]) || 0 : 0;
+  document.getElementById('c-express').value = Number(pick(h.express, sheetExpress)) || '';
+  document.getElementById('c-booking-fee').value = pick(h.bookingFee, b.bookingFee != null ? Math.max(0, b.bookingFee - sheetExpress) : 20);
   setToggle('toggle-paid', pick(h.bookingPaid, b.bookingPaid) === 'Yes' ? 'Yes' : 'No');
   setToggle('toggle-payment', pick(h.paymentMethod, b.paymentMethod) || 'PayNow');
   setToggle('toggle-paynow-to', paynowToFor(b.id, b.notes));
@@ -5214,6 +5262,7 @@ function generateReceipt() {
   const bookingFee = parseFloat(document.getElementById('c-booking-fee').value) || 0;
   const tips = parseFloat(document.getElementById('c-tips').value) || 0;
   const discount = parseFloat(document.getElementById('c-discount').value) || 0;
+  const express = parseFloat(document.getElementById('c-express').value) || 0;
   const bookingPaid = getToggle('toggle-paid');
   const paymentMethod = getToggle('toggle-payment');
   const paynowTo = paymentMethod === 'PayNow' ? (getToggle('toggle-paynow-to') || 'shredrite') : '';
@@ -5230,7 +5279,8 @@ function generateReceipt() {
   const netWeight = Math.max(0, paper + frame + other - tare);
   const serviceTotal = paperCost + frameCost + otherCost;
   // If booking already paid on Shopify, don't include in amount due
-  const totalDue = serviceTotal + (bookingPaid === 'No' ? bookingFee : 0) + tips - discount;
+  // Express is charged at the door even when the booking fee was paid online
+  const totalDue = serviceTotal + (bookingPaid === 'No' ? bookingFee : 0) + express + tips - discount;
 
   // Build confirmation summary
   let confirmMsg = 'Please confirm the figures:\n\n';
@@ -5242,6 +5292,7 @@ function generateReceipt() {
   confirmMsg += 'Service Total: $' + serviceTotal.toFixed(2) + '\n';
   if (bookingPaid === 'No') confirmMsg += 'Booking Fee: $' + bookingFee.toFixed(2) + '\n';
   else confirmMsg += 'Booking Fee: Paid via Shopify\n';
+  if (express > 0) confirmMsg += 'Express collection: $' + express.toFixed(2) + '\n';
   if (discount > 0) confirmMsg += 'Discount: -$' + discount.toFixed(2) + '\n';
   if (tips > 0) confirmMsg += 'Tips: $' + tips.toFixed(2) + '\n';
   confirmMsg += '\nTOTAL TO COLLECT: $' + totalDue.toFixed(2);
@@ -5251,13 +5302,13 @@ function generateReceipt() {
   document.getElementById('confirm-receipt-modal').classList.remove('hidden');
 
   // Store pending data so proceedGenerateReceipt can use it
-  window._pendingReceipt = { paper, frame, other, tare, netWeight, paperCost, frameCost, otherCost, serviceTotal, bookingFee, bookingPaid, tips, discount, totalDue, paymentMethod, paynowTo, remarks };
+  window._pendingReceipt = { paper, frame, other, tare, netWeight, paperCost, frameCost, otherCost, serviceTotal, bookingFee, bookingPaid, tips, discount, express, totalDue, paymentMethod, paynowTo, remarks };
   return;
 }
 
 function proceedGenerateReceipt() {
   if (!window._pendingReceipt) { toast('Receipt data expired. Please generate receipt again.'); return; }
-  const { paper, frame, other, tare, netWeight, paperCost, frameCost, otherCost, serviceTotal, bookingFee, bookingPaid, tips, discount, totalDue, paymentMethod, paynowTo, remarks } = window._pendingReceipt;
+  const { paper, frame, other, tare, netWeight, paperCost, frameCost, otherCost, serviceTotal, bookingFee, bookingPaid, tips, discount, express, totalDue, paymentMethod, paynowTo, remarks } = window._pendingReceipt;
 
   // Populate receipt
   document.getElementById('r-name').textContent = currentPickup.name;
@@ -5315,6 +5366,13 @@ function proceedGenerateReceipt() {
     document.getElementById('r-fee-row').classList.remove('hidden');
   }
 
+  if (express > 0) {
+    document.getElementById('r-express').textContent = '$' + express.toFixed(2);
+    document.getElementById('r-express-row').classList.remove('hidden');
+  } else {
+    document.getElementById('r-express-row').classList.add('hidden');
+  }
+
   if (discount > 0) {
     document.getElementById('r-discount').textContent = '-$' + discount.toFixed(2);
     document.getElementById('r-discount-row').classList.remove('hidden');
@@ -5355,7 +5413,7 @@ function proceedGenerateReceipt() {
   currentPickup._collection = {
     paper, frame, other, tare, netWeight,
     paperCost, frameCost, otherCost,
-    serviceTotal, bookingFee, bookingPaid, tips, discount, totalDue, paymentMethod, paynowTo,
+    serviceTotal, bookingFee, bookingPaid, tips, discount, express, totalDue, paymentMethod, paynowTo,
     notes: remarks || '',
     photos: collectionPhotos.length,
     // local SGT date; toISOString() is UTC and shifts back a day before 8am.
@@ -5592,7 +5650,7 @@ function updateTipAmount() {
   // Recalculate total
   const oldTips = c.tips || 0;
   c.tips = newTips;
-  c.totalDue = c.serviceTotal + (c.bookingPaid === 'No' ? c.bookingFee : 0) + newTips - (c.discount || 0);
+  c.totalDue = c.serviceTotal + (c.bookingPaid === 'No' ? c.bookingFee : 0) + (c.express || 0) + newTips - (c.discount || 0);
 
   // Update receipt display
   if (newTips > 0) {
@@ -5754,7 +5812,7 @@ function parseAvailFrom(text) {
 }
 
 function parseCustomerDetails(text) {
-  const out = { name: '', phone: '', address: '', date: '', slot: '', code: '', availableFrom: '' };
+  const out = { name: '', phone: '', address: '', date: '', slot: '', code: '', availableFrom: '', express: false };
   // Booking lines from the website's WhatsApp message (or typed the same way)
   const BOOK = /^(date|tarikh|time|slot|masa|discount\s*code|promo\s*code|code|area|masjid\s*give-?back|give-?back)\s*[:\-]\s*(.*)$/i;
   const PHONE = /(?:\+?65[\s-]?)?([689]\d{3})[\s-]?(\d{4})(?!\d)/;
@@ -5777,10 +5835,12 @@ function parseCustomerDetails(text) {
       current = null;
       return;
     }
+    // "Express collection: yes (+$20)" from the website's Express option
+    if (/^express(\s*collection)?\s*[:\-]\s*(yes|ya|y)\b/i.test(l)) { out.express = true; current = null; return; }
     const bk = l.match(BOOK);
     if (bk) {
       const k = bk[1].toLowerCase(), v = bk[2].trim();
-      if (/date|tarikh/.test(k)) out.date = parseBookingDate(v) || out.date;
+      if (/date|tarikh/.test(k)) { if (/^express\b/i.test(v)) out.express = true; else out.date = parseBookingDate(v) || out.date; }
       else if (/time|slot|masa/.test(k)) out.slot = parseBookingSlot(v) || out.slot;
       else if (/code/.test(k)) out.code = v.replace(/\s+/g, '').toUpperCase();
       current = null;                       // area / give-back lines carry nothing to fill
@@ -5847,6 +5907,10 @@ function fillFromPaste() {
     // every code gives $10 off the $20 booking fee
     document.getElementById('b-fee').value = '10';
     filled.push('code ' + d.code + ' ($10 fee)');
+  }
+  if (d.express) {
+    document.getElementById('b-express').checked = true;
+    filled.push('Express (+$' + EXPRESS_FEE + ', pick the day you agree on)');
   }
   const missing = ['name', 'phone', 'address'].filter(x => !filled.includes(x));
   note.innerHTML = (filled.length ? '&#10003; Filled ' + filled.join(', ') + '. Please check them.' : 'Could not read the details. Please fill them in below.')
@@ -5980,6 +6044,7 @@ async function saveBooking() {
     ? document.getElementById('b-referral').value.trim()
     : referralSel).toUpperCase();
   const customerType = getToggle('toggle-customer-type') || 'Home';
+  const express = document.getElementById('b-express').checked ? EXPRESS_FEE : 0;
 
   if (!name || !address || !date) {
     toast('Please fill in name, address, and date');
@@ -5988,6 +6053,7 @@ async function saveBooking() {
 
   const bookings = getBookings();
   const newId = 'b_' + Date.now();
+  if (express) rememberExpress([newId], express);
   bookings.push({
     id: newId,
     orderNum, name, phone, address, email, date, time, availableFrom,
@@ -6011,6 +6077,7 @@ async function saveBooking() {
       justAdded.row = sheetRow;
       saveBookings(linked);
     }
+    if (express) rememberExpress(['row_' + sheetRow], express);
   }
   document.getElementById('sync-overlay').style.display = 'none';
 
@@ -6025,6 +6092,7 @@ async function saveBooking() {
   document.getElementById('b-time').value = '';
   clearAvail('b');
   document.getElementById('b-fee').value = '20';
+  document.getElementById('b-express').checked = false;
   setToggle('toggle-booking-paid', 'No');
   setToggle('toggle-customer-type', 'Home');
   document.getElementById('b-lookup-results').classList.add('hidden');
@@ -9479,6 +9547,27 @@ function renderReceiptQR(to, amount) {
 // How the payment message names the account
 function payNowTarget(to) {
   return to === 'shredrite' ? 'UEN *' + SR_UEN + '* (' + SR_UEN_NAME + ')' : '*83831987*';
+}
+
+/* ── Express collection ───────────────────────────────────
+   11 Dec 2026: Hambali added Express (collected within 3 days) to the booking
+   pages at +$20; discount codes don't touch it. The sheet has no Express
+   column, so the phone remembers which bookings are Express (by booking id
+   and sheet row), and a saved collection writes "Express: $20" in its notes
+   with the $20 added into Booking Fee. */
+const EXPRESS_FEE = 20;
+function rememberExpress(keys, amount) {
+  const map = safeParse('sr_express', {});
+  keys.forEach(k => { if (k) map[k] = amount; });
+  safeStore.setItem('sr_express', JSON.stringify(map));
+}
+function expressFor(b) {
+  if (!b) return 0;
+  const map = safeParse('sr_express', {});
+  const v = map[b.id] || (b.row ? map['row_' + b.row] : 0);
+  if (v) return Number(v) || 0;
+  const m = String(b.notes || '').match(/Express:\s*\$([\d.]+)/i);
+  return m ? Number(m[1]) || 0 : 0;
 }
 
 // Which account a saved collection was paid to: the phone's record first,
