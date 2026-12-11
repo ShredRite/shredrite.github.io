@@ -1832,7 +1832,7 @@ textarea.form-input {
           </div>
 
           <div id="r-tip-invite" class="hidden" style="margin-top:12px;padding:10px 12px;border:1px dashed #d8c48a;border-radius:8px;font-size:12px;line-height:1.45;color:#555;text-align:center;">
-            <strong style="color:var(--navy);">Thank the team?</strong> Every kitab is handled by hand and shredded fine. Tips go straight to the people who shred it.<br>Just add $3, $5 or $10 to your payment.
+            <strong style="color:var(--navy);">Thank the team?</strong> Every kitab is handled by hand and shredded fine. Tips go straight to the people who shred it.<br><span id="r-tip-totals">Just add $3, $5 or $10 to your payment.</span>
           </div>
 
           <div class="receipt-payment" id="r-payment"></div>
@@ -2751,7 +2751,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-11.2';
+const APP_VERSION = '2026-12-11.3';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -5594,7 +5594,8 @@ function sendPaymentMessage() {
   const c = currentPickup._collection;
   let waMsg = '';
   if (c.paymentMethod === 'PayNow') {
-    waMsg = `Salam ${currentPickup.name}, here is your invoice.\n\nPlease pay *$${c.totalDue.toFixed(2)}* via PayNow to ${payNowTarget(c.paynowTo)}.\n\nJazakAllahu khairan!`;
+    const cInst = (getToggle('toggle-collect-type') || currentPickup.customerType) === 'Institution' || !!currentPickup.certNum;
+    waMsg = `Salam ${currentPickup.name}, here is your invoice.\n\nPlease pay *$${c.totalDue.toFixed(2)}* via PayNow to ${payNowTarget(c.paynowTo)}.${tipTotalsLine(c.totalDue, c.tips, cInst)}\n\nJazakAllahu khairan!`;
   } else {
     waMsg = `Salam ${currentPickup.name}, here is your invoice.\n\nTotal amount: *$${c.totalDue.toFixed(2)}* (Cash).\n\nJazakAllahu khairan!`;
   }
@@ -5622,7 +5623,22 @@ function updateTipInvite(tips) {
     || !!(currentPickup && currentPickup.certNum);
   const show = TIP_INVITE_ON && !isInst && !(Number(tips) > 0);
   el.classList.toggle('hidden', !show);
+  // Ready-made totals, so the customer types a number they can see
+  const totalsEl = document.getElementById('r-tip-totals');
+  const total = currentPickup && currentPickup._collection ? Number(currentPickup._collection.totalDue) : 0;
+  if (totalsEl && total > 0) {
+    totalsEl.innerHTML = 'To add a tip, pay <strong style="color:var(--navy);">$' + (total + 3).toFixed(2) + '</strong> ($3), <strong style="color:var(--navy);">$'
+      + (total + 5).toFixed(2) + '</strong> ($5) or <strong style="color:var(--navy);">$' + (total + 10).toFixed(2) + '</strong> ($10).';
+  }
   markQuickTip(tips);
+}
+// The same ready-made totals as one line for the WhatsApp payment message.
+// Home customers paying by PayNow only, and only while no tip is recorded.
+function tipTotalsLine(total, tips, isInstitution) {
+  total = Number(total) || 0;
+  if (!TIP_INVITE_ON || isInstitution || Number(tips) > 0 || !(total > 0)) return '';
+  return '\n\nTo thank the team, you can pay $' + (total + 3).toFixed(2) + ', $' + (total + 5).toFixed(2)
+    + ' or $' + (total + 10).toFixed(2) + ' instead. That adds a $3, $5 or $10 tip, which goes to the people who shred your items.';
 }
 function markQuickTip(tips) {
   const v = Number(tips) || 0;
