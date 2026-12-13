@@ -1864,6 +1864,13 @@ textarea.form-input {
 
       <!-- Tip Edit Section (editable after invoice sent) -->
       <div id="tip-edit-section" style="background:var(--grey-50);border:1px solid var(--grey-200);border-radius:var(--radius-md);padding:14px 16px;margin-top:16px;">
+        <div id="r-tip-suggest-row" style="margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--grey-200);">
+          <label style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--navy);cursor:pointer;">
+            <input type="checkbox" id="r-tip-suggest" onchange="onTipSuggestChange()" style="-webkit-appearance:auto;appearance:auto;width:18px;height:18px;flex-shrink:0;">
+            <span>Suggest a $5 tip to this customer</span>
+          </label>
+          <p style="font-size:11px;color:var(--grey-400);margin:4px 0 0 26px;">Ticked: the $5 tip line goes on the invoice image and the payment message. Unticked: neither shows it.</p>
+        </div>
         <div id="tip-quick-row" style="display:flex;gap:8px;margin-bottom:10px;">
           <button type="button" class="tip-quick" data-tip="0" onclick="setQuickTip(0)">No tip</button>
           <button type="button" class="tip-quick" data-tip="3" onclick="setQuickTip(3)">$3</button>
@@ -2751,7 +2758,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-12.1';
+const APP_VERSION = '2026-12-14.1';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -5424,6 +5431,8 @@ function proceedGenerateReceipt() {
 
   // Set tip edit field to current value
   document.getElementById('r-tip-edit').value = tips || 0;
+  const tipSuggestCb = document.getElementById('r-tip-suggest');
+  if (tipSuggestCb) tipSuggestCb.checked = false;
   updateTipInvite(tips);
 
   showPage('receipt');
@@ -5444,7 +5453,7 @@ let receiptImgBusy = null;
 
 function receiptKey() {
   const c = currentPickup && currentPickup._collection;
-  return c ? [currentPickup.id, c.totalDue, c.tips, c.paynowTo, (collectionPhotos || []).length].join('|') : '';
+  return c ? [currentPickup.id, c.totalDue, c.tips, c.paynowTo, (collectionPhotos || []).length, tipSuggestOn() ? 'tip' : ''].join('|') : '';
 }
 
 function scheduleReceiptImage() {
@@ -5617,12 +5626,26 @@ function sendPaymentMessage() {
    no tip is recorded. Tips go to the shredding team. To stop it, set
    TIP_INVITE_ON = false. The quick buttons on the receipt page are for him. */
 const TIP_INVITE_ON = true;
+// 14 Dec 2026: Hambali asked to pick per customer whether the $5 suggestion
+// goes out, as a trial. Unticked by default on every new receipt.
+function tipSuggestOn() {
+  const cb = document.getElementById('r-tip-suggest');
+  return !!(cb && cb.checked);
+}
+function onTipSuggestChange() {
+  const tips = currentPickup && currentPickup._collection ? currentPickup._collection.tips : 0;
+  updateTipInvite(tips);
+  scheduleReceiptImage();
+  toast(tipSuggestOn() ? 'Tip suggestion on for this customer' : 'Tip suggestion off');
+}
 function updateTipInvite(tips) {
   const el = document.getElementById('r-tip-invite');
   if (!el) return;
   const isInst = (getToggle('toggle-collect-type') || (currentPickup && currentPickup.customerType)) === 'Institution'
     || !!(currentPickup && currentPickup.certNum);
-  const show = TIP_INVITE_ON && !isInst && !(Number(tips) > 0);
+  const row = document.getElementById('r-tip-suggest-row');
+  if (row) row.classList.toggle('hidden', !TIP_INVITE_ON || isInst);
+  const show = TIP_INVITE_ON && tipSuggestOn() && !isInst && !(Number(tips) > 0);
   el.classList.toggle('hidden', !show);
   // Ready-made totals, so the customer types a number they can see
   const totalsEl = document.getElementById('r-tip-totals');
@@ -5636,7 +5659,7 @@ function updateTipInvite(tips) {
 // Home customers paying by PayNow only, and only while no tip is recorded.
 function tipTotalsLine(total, tips, isInstitution) {
   total = Number(total) || 0;
-  if (!TIP_INVITE_ON || isInstitution || Number(tips) > 0 || !(total > 0)) return '';
+  if (!TIP_INVITE_ON || !tipSuggestOn() || isInstitution || Number(tips) > 0 || !(total > 0)) return '';
   return '\n\nIf you\'d like to thank the team, you\'re welcome to make it *$' + (total + 5).toFixed(2)
     + '*. The extra $5 goes to the people who handled your items. Any amount is appreciated, and it\'s entirely up to you.';
 }
