@@ -2758,7 +2758,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-14.1';
+const APP_VERSION = '2026-12-14.2';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -4593,7 +4593,8 @@ async function syncCollectionToSheet(pickup, collectionData) {
     discount: collectionData.discount,
     paymentMethod: collectionData.paymentMethod,
     notes: [collectionData.notes || '', collectionData.paynowTo === 'shredrite' ? 'PayNow to ShredRite UEN' : '',
-      ex ? 'Express: $' + ex : '', ex && feePaid ? 'Booking fee paid online' : ''].filter(Boolean).join('; '),
+      ex ? 'Express: $' + ex : '', ex && feePaid ? 'Booking fee paid online' : '',
+      collectionData.tipSuggested ? 'Tip suggested' : ''].filter(Boolean).join('; '),
     referral: pickup.referral || '',
     customerType: getToggle('toggle-collect-type') || 'Home',
     paymentReceived: (collectionData.paymentMethod === 'Cash' || pickup.paymentStatus === 'Received') ? 'Yes' : 'No'
@@ -5122,6 +5123,7 @@ function editCompleted() {
   calcWeights();
 
   const tips = Number(pick(h.tips, b.tips)) || 0;
+  currentPickup._tipSuggested = !!h.tipSuggested || /Tip suggested/i.test(String(b.notes || ''));
   const discM = String(b.notes || '').match(/Discount:\s*\$([\d.]+)/i);
   const discount = Number(pick(h.discount, discM ? discM[1] : 0)) || 0;
   document.getElementById('c-tips').value = tips ? tips : '';
@@ -5432,7 +5434,8 @@ function proceedGenerateReceipt() {
   // Set tip edit field to current value
   document.getElementById('r-tip-edit').value = tips || 0;
   const tipSuggestCb = document.getElementById('r-tip-suggest');
-  if (tipSuggestCb) tipSuggestCb.checked = false;
+  // Unticked for a new collection; an edit keeps what was sent before
+  if (tipSuggestCb) tipSuggestCb.checked = !!(currentPickup && currentPickup._tipSuggested);
   updateTipInvite(tips);
 
   showPage('receipt');
@@ -5740,6 +5743,9 @@ function savePDFCopy(canvas, fileName) {
 async function saveCollection() {
   if (!currentPickup || !currentPickup._collection) return;
   const c = currentPickup._collection;
+  // 14 Dec 2026 tip trial: the sheet's note says which customers got the $5 suggestion
+  const cIsInst = (getToggle('toggle-collect-type') || currentPickup.customerType) === 'Institution' || !!currentPickup.certNum;
+  c.tipSuggested = TIP_INVITE_ON && tipSuggestOn() && !cIsInst;
 
   // Show loading
   document.getElementById('sync-overlay').style.display = 'flex';
