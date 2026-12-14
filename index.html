@@ -1831,10 +1831,6 @@ textarea.form-input {
             <span class="amount" id="r-total"></span>
           </div>
 
-          <div id="r-tip-invite" class="hidden" style="margin-top:12px;padding:10px 12px;border:1px dashed #d8c48a;border-radius:8px;font-size:12px;line-height:1.45;color:#555;text-align:center;">
-            <strong style="color:var(--navy);">Thank the team?</strong> Every kitab is handled by hand and shredded fine. Tips go straight to the people who shred it.<br><span id="r-tip-totals">Just add $3, $5 or $10 to your payment.</span>
-          </div>
-
           <div class="receipt-payment" id="r-payment"></div>
           <div id="r-paynow-qr" class="hidden" style="text-align:center;margin-top:14px;">
             <div id="r-paynow-qr-code" style="display:block;width:176px;margin:0 auto;padding:8px;background:#fff;"></div>
@@ -1864,13 +1860,6 @@ textarea.form-input {
 
       <!-- Tip Edit Section (editable after invoice sent) -->
       <div id="tip-edit-section" style="background:var(--grey-50);border:1px solid var(--grey-200);border-radius:var(--radius-md);padding:14px 16px;margin-top:16px;">
-        <div id="r-tip-suggest-row" style="margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--grey-200);">
-          <label style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--navy);cursor:pointer;">
-            <input type="checkbox" id="r-tip-suggest" onchange="onTipSuggestChange()" style="-webkit-appearance:auto;appearance:auto;width:18px;height:18px;flex-shrink:0;">
-            <span>Suggest a $5 tip to this customer</span>
-          </label>
-          <p style="font-size:11px;color:var(--grey-400);margin:4px 0 0 26px;">Ticked: the $5 tip line goes on the invoice image and the payment message. Unticked: neither shows it.</p>
-        </div>
         <div id="tip-quick-row" style="display:flex;gap:8px;margin-bottom:10px;">
           <button type="button" class="tip-quick" data-tip="0" onclick="setQuickTip(0)">No tip</button>
           <button type="button" class="tip-quick" data-tip="3" onclick="setQuickTip(3)">$3</button>
@@ -2758,7 +2747,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-14.2';
+const APP_VERSION = '2026-12-14.3';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -4593,8 +4582,7 @@ async function syncCollectionToSheet(pickup, collectionData) {
     discount: collectionData.discount,
     paymentMethod: collectionData.paymentMethod,
     notes: [collectionData.notes || '', collectionData.paynowTo === 'shredrite' ? 'PayNow to ShredRite UEN' : '',
-      ex ? 'Express: $' + ex : '', ex && feePaid ? 'Booking fee paid online' : '',
-      collectionData.tipSuggested ? 'Tip suggested' : ''].filter(Boolean).join('; '),
+      ex ? 'Express: $' + ex : '', ex && feePaid ? 'Booking fee paid online' : ''].filter(Boolean).join('; '),
     referral: pickup.referral || '',
     customerType: getToggle('toggle-collect-type') || 'Home',
     paymentReceived: (collectionData.paymentMethod === 'Cash' || pickup.paymentStatus === 'Received') ? 'Yes' : 'No'
@@ -5123,7 +5111,6 @@ function editCompleted() {
   calcWeights();
 
   const tips = Number(pick(h.tips, b.tips)) || 0;
-  currentPickup._tipSuggested = !!h.tipSuggested || /Tip suggested/i.test(String(b.notes || ''));
   const discM = String(b.notes || '').match(/Discount:\s*\$([\d.]+)/i);
   const discount = Number(pick(h.discount, discM ? discM[1] : 0)) || 0;
   document.getElementById('c-tips').value = tips ? tips : '';
@@ -5433,9 +5420,6 @@ function proceedGenerateReceipt() {
 
   // Set tip edit field to current value
   document.getElementById('r-tip-edit').value = tips || 0;
-  const tipSuggestCb = document.getElementById('r-tip-suggest');
-  // Unticked for a new collection; an edit keeps what was sent before
-  if (tipSuggestCb) tipSuggestCb.checked = !!(currentPickup && currentPickup._tipSuggested);
   updateTipInvite(tips);
 
   showPage('receipt');
@@ -5456,7 +5440,7 @@ let receiptImgBusy = null;
 
 function receiptKey() {
   const c = currentPickup && currentPickup._collection;
-  return c ? [currentPickup.id, c.totalDue, c.tips, c.paynowTo, (collectionPhotos || []).length, tipSuggestOn() ? 'tip' : ''].join('|') : '';
+  return c ? [currentPickup.id, c.totalDue, c.tips, c.paynowTo, (collectionPhotos || []).length].join('|') : '';
 }
 
 function scheduleReceiptImage() {
@@ -5608,9 +5592,10 @@ function sendPaymentMessage() {
   let waMsg = '';
   if (c.paymentMethod === 'PayNow') {
     const cInst = (getToggle('toggle-collect-type') || currentPickup.customerType) === 'Institution' || !!currentPickup.certNum;
-    waMsg = `Salam ${currentPickup.name}, here is your invoice.\n\nPlease pay *$${c.totalDue.toFixed(2)}* via PayNow to ${payNowTarget(c.paynowTo)}.${tipTotalsLine(c.totalDue, c.tips, cInst)}\n\nJazakAllahu khairan for trusting us with your items!`;
+    waMsg = `Salam ${currentPickup.name}, here is your invoice.\n\nPlease pay *$${c.totalDue.toFixed(2)}* via PayNow to ${payNowTarget(c.paynowTo)}.${tipLine(c.tips, cInst)}\n\nJazakAllahu khairan for trusting us with your items!`;
   } else {
-    waMsg = `Salam ${currentPickup.name}, here is your invoice.\n\nTotal amount: *$${c.totalDue.toFixed(2)}* (Cash).\n\nJazakAllahu khairan!`;
+    const cInstCash = (getToggle('toggle-collect-type') || currentPickup.customerType) === 'Institution' || !!currentPickup.certNum;
+    waMsg = `Salam ${currentPickup.name}, here is your invoice.\n\nTotal amount: *$${c.totalDue.toFixed(2)}* (Cash).${tipLine(c.tips, cInstCash)}\n\nJazakAllahu khairan!`;
   }
 
   const phone = cleanPhone(currentPickup.phone);
@@ -5629,42 +5614,14 @@ function sendPaymentMessage() {
    no tip is recorded. Tips go to the shredding team. To stop it, set
    TIP_INVITE_ON = false. The quick buttons on the receipt page are for him. */
 const TIP_INVITE_ON = true;
-// 14 Dec 2026: Hambali asked to pick per customer whether the $5 suggestion
-// goes out, as a trial. Unticked by default on every new receipt.
-function tipSuggestOn() {
-  const cb = document.getElementById('r-tip-suggest');
-  return !!(cb && cb.checked);
-}
-function onTipSuggestChange() {
-  const tips = currentPickup && currentPickup._collection ? currentPickup._collection.tips : 0;
-  updateTipInvite(tips);
-  scheduleReceiptImage();
-  toast(tipSuggestOn() ? 'Tip suggestion on for this customer' : 'Tip suggestion off');
-}
+// 14 Dec 2026: Hambali asked for no tick box and no amount added: every home
+// customer's payment message gets one soft line, masjids none.
 function updateTipInvite(tips) {
-  const el = document.getElementById('r-tip-invite');
-  if (!el) return;
-  const isInst = (getToggle('toggle-collect-type') || (currentPickup && currentPickup.customerType)) === 'Institution'
-    || !!(currentPickup && currentPickup.certNum);
-  const row = document.getElementById('r-tip-suggest-row');
-  if (row) row.classList.toggle('hidden', !TIP_INVITE_ON || isInst);
-  const show = TIP_INVITE_ON && tipSuggestOn() && !isInst && !(Number(tips) > 0);
-  el.classList.toggle('hidden', !show);
-  // Ready-made totals, so the customer types a number they can see
-  const totalsEl = document.getElementById('r-tip-totals');
-  const total = currentPickup && currentPickup._collection ? Number(currentPickup._collection.totalDue) : 0;
-  if (totalsEl && total > 0) {
-    totalsEl.innerHTML = 'If you\'d like, make it <strong style="color:var(--navy);">$' + (total + 5).toFixed(2) + '</strong> with a $5 tip, or add any amount you wish.';
-  }
   markQuickTip(tips);
 }
-// The same ready-made totals as one line for the WhatsApp payment message.
-// Home customers paying by PayNow only, and only while no tip is recorded.
-function tipTotalsLine(total, tips, isInstitution) {
-  total = Number(total) || 0;
-  if (!TIP_INVITE_ON || !tipSuggestOn() || isInstitution || Number(tips) > 0 || !(total > 0)) return '';
-  return '\n\nIf you\'d like to thank the team, you\'re welcome to make it *$' + (total + 5).toFixed(2)
-    + '*. The extra $5 goes to the people who handled your items. Any amount is appreciated, and it\'s entirely up to you.';
+function tipLine(tips, isInstitution) {
+  if (!TIP_INVITE_ON || isInstitution || Number(tips) > 0) return '';
+  return "\n\nIf you'd like to support our efforts, a tip is always welcome and entirely up to you.";
 }
 function markQuickTip(tips) {
   const v = Number(tips) || 0;
@@ -5743,9 +5700,6 @@ function savePDFCopy(canvas, fileName) {
 async function saveCollection() {
   if (!currentPickup || !currentPickup._collection) return;
   const c = currentPickup._collection;
-  // 14 Dec 2026 tip trial: the sheet's note says which customers got the $5 suggestion
-  const cIsInst = (getToggle('toggle-collect-type') || currentPickup.customerType) === 'Institution' || !!currentPickup.certNum;
-  c.tipSuggested = TIP_INVITE_ON && tipSuggestOn() && !cIsInst;
 
   // Show loading
   document.getElementById('sync-overlay').style.display = 'flex';
