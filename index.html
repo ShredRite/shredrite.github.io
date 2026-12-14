@@ -1831,6 +1831,8 @@ textarea.form-input {
             <span class="amount" id="r-total"></span>
           </div>
 
+          <p id="r-tip-note" class="hidden" style="margin:10px 0 0;font-size:12px;line-height:1.45;color:#555;text-align:center;">If you'd like to support our efforts, a tip is always welcome and entirely up to you.</p>
+
           <div class="receipt-payment" id="r-payment"></div>
           <div id="r-paynow-qr" class="hidden" style="text-align:center;margin-top:14px;">
             <div id="r-paynow-qr-code" style="display:block;width:176px;margin:0 auto;padding:8px;background:#fff;"></div>
@@ -2747,7 +2749,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-14.3';
+const APP_VERSION = '2026-12-14.5';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -5024,11 +5026,13 @@ function sendCompletedPaymentMsg() {
   const phone = cleanPhone(viewedBooking.phone);
   const payMethod = viewedBooking.paymentMethod || 'PayNow';
 
+  const vInst = viewedBooking.customerType === 'Institution' || !!viewedBooking.certNum;
+  const vTip = tipLine(viewedBooking.tips, vInst);
   let waMsg = '';
   if (payMethod === 'PayNow') {
-    waMsg = `Salam ${viewedBooking.name}, here is your invoice.\n\nPlease pay *$${total.toFixed(2)}* via PayNow to ${payNowTarget(paynowToFor(viewedBooking.id, viewedBooking.notes))}.\n\nJazakAllahu khairan!`;
+    waMsg = `Salam ${viewedBooking.name}, here is your invoice.\n\nPlease pay *$${total.toFixed(2)}* via PayNow to ${payNowTarget(paynowToFor(viewedBooking.id, viewedBooking.notes))}.${vTip}\n\nJazakAllahu khairan for trusting us with your items!`;
   } else {
-    waMsg = `Salam ${viewedBooking.name}, here is your invoice.\n\nTotal amount: *$${total.toFixed(2)}* (Cash).\n\nJazakAllahu khairan!`;
+    waMsg = `Salam ${viewedBooking.name}, here is your invoice.\n\nTotal amount: *$${total.toFixed(2)}* (Cash).${vTip}\n\nJazakAllahu khairan!`;
   }
 
   waMsg += riianaNote(phone, viewedBooking.customerType === 'Institution' || !!viewedBooking.certNum);
@@ -5616,7 +5620,15 @@ function sendPaymentMessage() {
 const TIP_INVITE_ON = true;
 // 14 Dec 2026: Hambali asked for no tick box and no amount added: every home
 // customer's payment message gets one soft line, masjids none.
+// The same line sits on the invoice picture, since PayNow customers are often
+// sent just the picture with its QR code.
 function updateTipInvite(tips) {
+  const el = document.getElementById('r-tip-note');
+  if (el) {
+    const isInst = (getToggle('toggle-collect-type') || (currentPickup && currentPickup.customerType)) === 'Institution'
+      || !!(currentPickup && currentPickup.certNum);
+    el.classList.toggle('hidden', !tipLine(tips, isInst));
+  }
   markQuickTip(tips);
 }
 function tipLine(tips, isInstitution) {
