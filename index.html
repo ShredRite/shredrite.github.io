@@ -2036,8 +2036,8 @@ textarea.form-input {
       </div>
 
       <div class="wa-ask-grid">
-        <button type="button" class="wa-ask wa-ask-express hidden" id="b-express-ask" onclick="sendExpressSlotAndSave()">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="white"><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.3-.5.1-1 .1-1.7-.1-.4-.1-.9-.3-1.5-.6-2.7-1.2-4.4-3.9-4.6-4.1-.1-.2-1.1-1.5-1.1-2.8s.7-2 .9-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.3 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.7 1.2 1.6 1.9 1.1.9 2 1.2 2.3 1.4.3.1.5.1.6-.1l.9-1.1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.1 1.3z"/></svg> Save &amp; ask Express slot
+        <button type="button" class="wa-ask wa-ask-express hidden" id="b-express-ask" onclick="sendExpressSlotFromForm()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="white"><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.3-.5.1-1 .1-1.7-.1-.4-.1-.9-.3-1.5-.6-2.7-1.2-4.4-3.9-4.6-4.1-.1-.2-1.1-1.5-1.1-2.8s.7-2 .9-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.3 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.7 1.2 1.6 1.9 1.1.9 2 1.2 2.3 1.4.3.1.5.1.6-.1l.9-1.1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.1 1.3z"/></svg> Ask Express slot
         </button>
         <button type="button" class="wa-ask" onclick="sendConfirmationAndSave()">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="white"><path d="M12 2a10 10 0 00-8.6 15.1L2 22l5-1.3A10 10 0 1012 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.3-.5.1-1 .1-1.7-.1-.4-.1-.9-.3-1.5-.6-2.7-1.2-4.4-3.9-4.6-4.1-.1-.2-1.1-1.5-1.1-2.8s.7-2 .9-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.3 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.7 1.2 1.6 1.9 1.1.9 2 1.2 2.3 1.4.3.1.5.1.6-.1l.9-1.1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.1 1.3z"/></svg> Save &amp; send confirmation
@@ -2753,7 +2753,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-17.2';
+const APP_VERSION = '2026-12-17.3';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -9628,21 +9628,16 @@ function syncExpressAsk() {
   const box = document.getElementById('b-express');
   if (btn && box) btn.classList.toggle('hidden', !box.checked);
 }
-/* New Booking, Express: one tap saves the booking and opens the customer's
-   WhatsApp chat with the slot question ready to send. Same order as
-   sendConfirmationAndSave: the message is read before the form is cleared,
-   and WhatsApp opens inside the tap. */
-function sendExpressSlotAndSave() {
-  if (_saving) { toast('Still saving the last booking, one moment'); return; }
-  const name = document.getElementById('b-name').value.trim();
-  const address = document.getElementById('b-address').value.trim();
-  const date = document.getElementById('b-date').value;
-  if (!name || !address || !date) { toast('Please fill in name, address, and date'); return; }
+/* New Booking, Express: opens the customer's WhatsApp chat with the slot
+   question and saves nothing; the form stays as it is. 17 Dec 2026, his words:
+   "dont save yet until they say ok". Once the customer agrees, "Save & send
+   confirmation" saves the booking. */
+function sendExpressSlotFromForm() {
   const phone = cleanPhone(document.getElementById('b-phone').value);
   if (!phone) { toast('Add the phone number first'); return; }
-  const msg = expressSlotMsg(name, date, document.getElementById('b-time').value);
+  const name = document.getElementById('b-name').value.trim();
+  const msg = expressSlotMsg(name, document.getElementById('b-date').value, document.getElementById('b-time').value);
   if (!msg) return;
-  guardSave(saveBooking);
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
 }
 // Booking card of a saved Express booking: ask again with its current date
