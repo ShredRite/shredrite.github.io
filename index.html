@@ -1736,6 +1736,11 @@ textarea.form-input {
         <button type="button" class="tip-quick" style="flex:none;padding:8px 12px;" onclick="document.getElementById('c-express').value = EXPRESS_FEE">+$20</button>
       </div>
 
+      <label class="express-tick" for="c-packing" style="margin-top:8px;">
+        <input type="checkbox" id="c-packing">
+        <span><strong>Packing / carrying out (+$10)</strong><br><small>Tick only if we had to pack the items or carry them out.</small></span>
+      </label>
+
       <div class="form-group" style="margin-top:12px;">
         <label class="form-label">Remarks (optional, for your reference)</label>
         <textarea class="form-input" id="c-remarks" rows="2" placeholder="e.g. gate access, item condition, follow up needed"></textarea>
@@ -1815,6 +1820,10 @@ textarea.form-input {
           <div class="receipt-fee-row hidden" id="r-express-row">
             <span>Express collection</span>
             <span id="r-express"></span>
+          </div>
+          <div class="receipt-fee-row hidden" id="r-packing-row">
+            <span>Packing / carrying out</span>
+            <span id="r-packing"></span>
           </div>
           <div class="receipt-fee-row hidden" id="r-discount-row" style="color:var(--red);">
             <span>Discount</span>
@@ -2753,7 +2762,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-22.2';
+const APP_VERSION = '2026-12-22.3';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -4227,7 +4236,14 @@ function sendRescheduleWA() {
    to pack or carry the items out. Used by Send All Confirmations and the
    card's Reminder. Masjids and institutions keep the earlier wording. The
    sheet does not say who is an institution, so the name is checked too. */
-const PACKING_REQUEST = 'We would really appreciate it if your items are packed and waiting at your doorstep. It helps us to be on time for you, and for the next family too. If we need to pack or carry them out, there is an additional $10 charge.';
+const PACKING_FEE = 10;
+const PACKING_REQUEST = 'We would really appreciate it if your items are packed and waiting at your doorstep. It helps us to be on time for you, and for the next family too. If we need to pack or carry them out, there is an additional $' + PACKING_FEE + ' charge.';
+// The same charge on the collection form (tick box, off by default) and on its
+// own line on the invoice. The sheet has no column for it, so like Express it
+// is added into Booking Fee there and the notes say how much of it was packing.
+function packingFromNotes(notes) {
+  return Number((String(notes || '').match(/Packing\/carrying: \$([\d.]+)/) || [])[1]) || 0;
+}
 function isInstitutionBooking(b) {
   return b.customerType === 'Institution' || !!b.certNum
     || /\b(masjid|mosque|surau|musolla|madrasah|madrasa)\b/i.test(b.name || '');
@@ -4573,6 +4589,19 @@ async function syncFromSheet(status) {
   }
 }
 
+// Booking Fee, Booking Paid and Notes as the sheet holds them for a collection
+function sheetFeeFields(c) {
+  const ex = Number(c.express) || 0, pack = Number(c.packing) || 0, extra = ex + pack;
+  const feePaid = c.bookingPaid === 'Yes';
+  return {
+    fee: extra ? (feePaid ? extra : (Number(c.bookingFee) || 0) + extra) : c.bookingFee,
+    paid: extra && feePaid ? 'No' : c.bookingPaid,
+    notes: [c.notes || '', c.paynowTo === 'shredrite' ? 'PayNow to ShredRite UEN' : '',
+      ex ? 'Express: $' + ex : '', pack ? 'Packing/carrying: $' + pack : '',
+      extra && feePaid ? 'Booking fee paid online' : ''].filter(Boolean).join('; ')
+  };
+}
+
 /* ── Sync: Push collection to Google Sheet ────────────────── */
 async function syncCollectionToSheet(pickup, collectionData) {
   if (!SYNC_ENABLED) return;
@@ -4581,10 +4610,8 @@ async function syncCollectionToSheet(pickup, collectionData) {
   // sheet's total and the revenue figures count it, and the note records how
   // much of that fee was Express. If the fee itself was paid online, only the
   // Express part is still to collect.
-  const ex = Number(collectionData.express) || 0;
-  const feePaid = collectionData.bookingPaid === 'Yes';
-  const sheetFee = ex ? (feePaid ? ex : (Number(collectionData.bookingFee) || 0) + ex) : collectionData.bookingFee;
-  const sheetPaid = ex && feePaid ? 'No' : collectionData.bookingPaid;
+  // Packing / carrying out goes the same way.
+  const { fee: sheetFee, paid: sheetPaid, notes: sheetNotes } = sheetFeeFields(collectionData);
   const body = {
     action: 'saveCollection',
     row: pickup.row || null,
@@ -4603,8 +4630,7 @@ async function syncCollectionToSheet(pickup, collectionData) {
     tips: collectionData.tips,
     discount: collectionData.discount,
     paymentMethod: collectionData.paymentMethod,
-    notes: [collectionData.notes || '', collectionData.paynowTo === 'shredrite' ? 'PayNow to ShredRite UEN' : '',
-      ex ? 'Express: $' + ex : '', ex && feePaid ? 'Booking fee paid online' : ''].filter(Boolean).join('; '),
+    notes: sheetNotes,
     referral: pickup.referral || '',
     customerType: getToggle('toggle-collect-type') || 'Home',
     paymentReceived: (collectionData.paymentMethod === 'Cash' || pickup.paymentStatus === 'Received') ? 'Yes' : 'No'
@@ -4919,8 +4945,10 @@ function viewCompleted(bookingId) {
   if (b.netWeight) rows += tr('Net Weight', Number(b.netWeight).toFixed(1) + ' kg');
   if (b.serviceTotal) rows += tr('Service Total', '$' + Number(b.serviceTotal).toFixed(2));
   const vEx = Number((String(b.notes || '').match(/Express:\s*\$([\d.]+)/i) || [])[1]) || 0;
-  if (b.bookingFee && Number(b.bookingFee) - vEx > 0) rows += tr('Booking Fee', '$' + (Number(b.bookingFee) - vEx).toFixed(2));
+  const vPack = packingFromNotes(b.notes);
+  if (b.bookingFee && Number(b.bookingFee) - vEx - vPack > 0) rows += tr('Booking Fee', '$' + (Number(b.bookingFee) - vEx - vPack).toFixed(2));
   if (vEx) rows += tr('Express collection', '$' + vEx.toFixed(2));
+  if (vPack) rows += tr('Packing / carrying out', '$' + vPack.toFixed(2));
   if (b.totalCollected) rows += `<tr><td style="padding:10px 0;font-weight:700;">Total Collected</td><td id="vc-total-cell" style="padding:10px 0;text-align:right;font-weight:700;color:var(--gold);">$${Number(b.totalCollected).toFixed(2)}</td></tr>`;
   if (b.paymentMethod) rows += tr('Payment Method', esc(b.paymentMethod));
   if (b.paymentMethod) {
@@ -5091,6 +5119,7 @@ function startCollection(bookingId) {
   });
   document.getElementById('c-booking-fee').value = (currentPickup.bookingFee != null ? currentPickup.bookingFee : 20);
   document.getElementById('c-express').value = expressFor(currentPickup) || '';
+  document.getElementById('c-packing').checked = false;
   document.getElementById('net-weight-display').textContent = '0.00 kg';
 
   // Reset weight entries
@@ -5140,7 +5169,9 @@ function editCompleted() {
   const exM = String(b.notes || '').match(/Express:\s*\$([\d.]+)/i);
   const sheetExpress = exM ? Number(exM[1]) || 0 : 0;
   document.getElementById('c-express').value = Number(pick(h.express, sheetExpress)) || '';
-  document.getElementById('c-booking-fee').value = pick(h.bookingFee, b.bookingFee != null ? Math.max(0, b.bookingFee - sheetExpress) : 20);
+  const sheetPacking = packingFromNotes(b.notes);
+  document.getElementById('c-packing').checked = Number(pick(h.packing, sheetPacking)) > 0;
+  document.getElementById('c-booking-fee').value = pick(h.bookingFee, b.bookingFee != null ? Math.max(0, b.bookingFee - sheetExpress - sheetPacking) : 20);
   setToggle('toggle-paid', pick(h.bookingPaid, b.bookingPaid) === 'Yes' ? 'Yes' : 'No');
   setToggle('toggle-payment', pick(h.paymentMethod, b.paymentMethod) || 'PayNow');
   setToggle('toggle-paynow-to', paynowToFor(b.id, b.notes));
@@ -5281,6 +5312,7 @@ function generateReceipt() {
   const tips = parseFloat(document.getElementById('c-tips').value) || 0;
   const discount = parseFloat(document.getElementById('c-discount').value) || 0;
   const express = parseFloat(document.getElementById('c-express').value) || 0;
+  const packing = document.getElementById('c-packing').checked ? PACKING_FEE : 0;
   const bookingPaid = getToggle('toggle-paid');
   const paymentMethod = getToggle('toggle-payment');
   const paynowTo = paymentMethod === 'PayNow' ? (getToggle('toggle-paynow-to') || 'shredrite') : '';
@@ -5297,8 +5329,8 @@ function generateReceipt() {
   const netWeight = Math.max(0, paper + frame + other - tare);
   const serviceTotal = paperCost + frameCost + otherCost;
   // If booking already paid on Shopify, don't include in amount due
-  // Express is charged at the door even when the booking fee was paid online
-  const totalDue = serviceTotal + (bookingPaid === 'No' ? bookingFee : 0) + express + tips - discount;
+  // Express and packing are charged at the door even when the booking fee was paid online
+  const totalDue = serviceTotal + (bookingPaid === 'No' ? bookingFee : 0) + express + packing + tips - discount;
 
   // Build confirmation summary
   let confirmMsg = 'Please confirm the figures:\n\n';
@@ -5311,6 +5343,7 @@ function generateReceipt() {
   if (bookingPaid === 'No') confirmMsg += 'Booking Fee: $' + bookingFee.toFixed(2) + '\n';
   else confirmMsg += 'Booking Fee: Paid via Shopify\n';
   if (express > 0) confirmMsg += 'Express collection: $' + express.toFixed(2) + '\n';
+  if (packing > 0) confirmMsg += 'Packing / carrying out: $' + packing.toFixed(2) + '\n';
   if (discount > 0) confirmMsg += 'Discount: -$' + discount.toFixed(2) + '\n';
   if (tips > 0) confirmMsg += 'Tips: $' + tips.toFixed(2) + '\n';
   confirmMsg += '\nTOTAL TO COLLECT: $' + totalDue.toFixed(2);
@@ -5320,13 +5353,13 @@ function generateReceipt() {
   document.getElementById('confirm-receipt-modal').classList.remove('hidden');
 
   // Store pending data so proceedGenerateReceipt can use it
-  window._pendingReceipt = { paper, frame, other, tare, netWeight, paperCost, frameCost, otherCost, serviceTotal, bookingFee, bookingPaid, tips, discount, express, totalDue, paymentMethod, paynowTo, remarks };
+  window._pendingReceipt = { paper, frame, other, tare, netWeight, paperCost, frameCost, otherCost, serviceTotal, bookingFee, bookingPaid, tips, discount, express, packing, totalDue, paymentMethod, paynowTo, remarks };
   return;
 }
 
 function proceedGenerateReceipt() {
   if (!window._pendingReceipt) { toast('Receipt data expired. Please generate receipt again.'); return; }
-  const { paper, frame, other, tare, netWeight, paperCost, frameCost, otherCost, serviceTotal, bookingFee, bookingPaid, tips, discount, express, totalDue, paymentMethod, paynowTo, remarks } = window._pendingReceipt;
+  const { paper, frame, other, tare, netWeight, paperCost, frameCost, otherCost, serviceTotal, bookingFee, bookingPaid, tips, discount, express, packing, totalDue, paymentMethod, paynowTo, remarks } = window._pendingReceipt;
 
   // Populate receipt
   document.getElementById('r-name').textContent = currentPickup.name;
@@ -5391,6 +5424,9 @@ function proceedGenerateReceipt() {
     document.getElementById('r-express-row').classList.add('hidden');
   }
 
+  document.getElementById('r-packing').textContent = packing > 0 ? '$' + packing.toFixed(2) : '';
+  document.getElementById('r-packing-row').classList.toggle('hidden', !(packing > 0));
+
   if (discount > 0) {
     document.getElementById('r-discount').textContent = '-$' + discount.toFixed(2);
     document.getElementById('r-discount-row').classList.remove('hidden');
@@ -5431,7 +5467,7 @@ function proceedGenerateReceipt() {
   currentPickup._collection = {
     paper, frame, other, tare, netWeight,
     paperCost, frameCost, otherCost,
-    serviceTotal, bookingFee, bookingPaid, tips, discount, express, totalDue, paymentMethod, paynowTo,
+    serviceTotal, bookingFee, bookingPaid, tips, discount, express, packing, totalDue, paymentMethod, paynowTo,
     notes: remarks || '',
     photos: collectionPhotos.length,
     // local SGT date; toISOString() is UTC and shifts back a day before 8am.
@@ -5461,7 +5497,7 @@ let receiptImgBusy = null;
 
 function receiptKey() {
   const c = currentPickup && currentPickup._collection;
-  return c ? [currentPickup.id, c.totalDue, c.tips, c.paynowTo, (collectionPhotos || []).length].join('|') : '';
+  return c ? [currentPickup.id, c.totalDue, c.tips, c.packing || 0, c.paynowTo, (collectionPhotos || []).length].join('|') : '';
 }
 
 function scheduleReceiptImage() {
@@ -5678,7 +5714,7 @@ function updateTipAmount() {
   // Recalculate total
   const oldTips = c.tips || 0;
   c.tips = newTips;
-  c.totalDue = c.serviceTotal + (c.bookingPaid === 'No' ? c.bookingFee : 0) + (c.express || 0) + newTips - (c.discount || 0);
+  c.totalDue = c.serviceTotal + (c.bookingPaid === 'No' ? c.bookingFee : 0) + (c.express || 0) + (c.packing || 0) + newTips - (c.discount || 0);
 
   // Update receipt display
   if (newTips > 0) {
@@ -5756,6 +5792,11 @@ async function saveCollection() {
         serviceTotal: c.serviceTotal, bookingFee: c.bookingFee, bookingPaid: c.bookingPaid,
         tips: c.tips, totalCollected: c.totalDue, paymentMethod: c.paymentMethod
       });
+      // Packing is read back from the notes, so show what the sheet will hold
+      if (c.packing || packingFromNotes(f.notes)) {
+        const sf = sheetFeeFields(c);
+        Object.assign(f, { bookingFee: sf.fee, bookingPaid: sf.paid, notes: sf.notes });
+      }
       safeStore.setItem('sr_filtered_bookings', JSON.stringify(filtered));
     }
   }
