@@ -2957,6 +2957,10 @@ function saveHistoryData(data) {
 
 // Closed statuses never show as upcoming/overdue (Cancelled bookings and
 // Duplicate rows in the sheet must not appear as pickups)
+// The sheet may say Paid (typed in) or Received (set by the app)
+function isPaidStatus(status) {
+  return /^(received|paid)$/i.test(String(status || '').trim());
+}
 function isClosedStatus(status) {
   return status === 'Completed' || status === 'Cancelled' || status === 'Duplicate';
 }
@@ -4623,7 +4627,7 @@ function savedCollectionFields(c, pickup) {
     serviceTotal: c.serviceTotal, bookingFee: sf.fee, bookingPaid: sf.paid,
     notes: [notesToSend(c, pickup), disc ? 'Discount: $' + disc.toFixed(2) : ''].filter(Boolean).join('; '),
     tips: c.tips, totalCollected: c.totalDue, paymentMethod: c.paymentMethod,
-    paymentStatus: c.paymentMethod === 'Cash' || pickup.paymentStatus === 'Received' ? 'Received' : 'Pending',
+    paymentStatus: c.paymentMethod === 'Cash' || isPaidStatus(pickup.paymentStatus) ? 'Received' : 'Pending',
     customerType: getToggle('toggle-collect-type') || 'Home'
   };
 }
@@ -4659,7 +4663,7 @@ async function syncCollectionToSheet(pickup, collectionData) {
     notes: notesToSend(collectionData, pickup),
     referral: pickup.referral || '',
     customerType: getToggle('toggle-collect-type') || 'Home',
-    paymentReceived: (collectionData.paymentMethod === 'Cash' || pickup.paymentStatus === 'Received') ? 'Yes' : 'No'
+    paymentReceived: (collectionData.paymentMethod === 'Cash' || isPaidStatus(pickup.paymentStatus)) ? 'Yes' : 'No'
   };
 
   try {
@@ -4982,7 +4986,7 @@ function viewCompleted(bookingId) {
   document.getElementById('vc-summary-table').innerHTML = rows;
 
   // Payment status badge + Mark as Paid + PayNow QR
-  const isReceived = b.paymentStatus === 'Received' || b.paymentMethod === 'Cash';
+  const isReceived = isPaidStatus(b.paymentStatus) || b.paymentMethod === 'Cash';
   const statusEl = document.getElementById('vc-payment-status');
   statusEl.textContent = isReceived ? 'Payment received' : (b.paymentStatus === 'Pending' ? 'Payment pending' : 'Payment not tracked');
   statusEl.className = 'badge ' + (isReceived ? 'badge-paid' : 'badge-unpaid');
@@ -10027,7 +10031,7 @@ async function loadChaseList() {
     const completed = await fetchBookingsPaged('action=getBookings&status=completed&from=' + from + '&to=' + to);
     chaseList = completed.filter(b => {
       if (!(b.totalCollected > 0)) return false;
-      if (b.paymentStatus === 'Received') return false;
+      if (isPaidStatus(b.paymentStatus)) return false;
       // Pending = tracked as unpaid; blank status on a PayNow job = not yet verified
       return b.paymentStatus === 'Pending' || (!b.paymentStatus && b.paymentMethod === 'PayNow');
     });
@@ -10128,7 +10132,7 @@ async function sendDaySummary() {
     const lines = jobs.map(b => {
       totalKg += b.netWeight || 0;
       totalCollected += b.totalCollected || 0;
-      const isUnpaid = b.paymentStatus !== 'Received' && b.paymentMethod === 'PayNow';
+      const isUnpaid = !isPaidStatus(b.paymentStatus) && b.paymentMethod === 'PayNow';
       if (isUnpaid) unpaid.push(b.name);
       const mine = ['personal', 'cash'].includes(paidToOf(b));
       if (mine) { toMe += b.totalCollected || 0; toMeN++; }
