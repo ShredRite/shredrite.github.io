@@ -5531,7 +5531,9 @@ let receiptImgBusy = null;
 
 function receiptKey() {
   const c = currentPickup && currentPickup._collection;
-  return c ? [currentPickup.id, c.totalDue, c.tips, c.packing || 0, c.paynowTo, (collectionPhotos || []).length].join('|') : '';
+  // Everything the picture shows: two bills can share a total and still differ
+  return c ? JSON.stringify([currentPickup.id, currentPickup.name, c, (collectionPhotos || []).map(p => p ? p.length + p.slice(-40) : 0),
+    document.getElementById('r-tip-note').classList.contains('hidden')]) : '';
 }
 
 function scheduleReceiptImage() {
@@ -5603,7 +5605,7 @@ async function prepareReceiptImage() {
   if (!currentPickup || !currentPickup._collection) return null;
   const key = receiptKey();
   if (receiptImg && receiptImg.key === key) return receiptImg;
-  if (receiptImgBusy) return receiptImgBusy;
+  if (receiptImgBusy) { await receiptImgBusy; return prepareReceiptImage(); }   // that one may show the bill before a change
   receiptImgBusy = (async () => {
     try {
       // From the SHREDRITE header down to the end of the collection photos
