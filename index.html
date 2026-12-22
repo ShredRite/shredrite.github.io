@@ -4591,6 +4591,15 @@ async function syncFromSheet(status) {
   }
 }
 
+// The remarks typed for a collection, without the lines the app adds itself
+function remarksFromNotes(notes) {
+  return String(notes || '').split('; ').filter(p => p.trim() && !/^(PayNow to ShredRite UEN|Express: \$[\d.]+|Packing\/carrying: \$[\d.]+|Booking fee paid online|Discount: \$[\d.]+|Edited in app)$/.test(p.trim())).join('; ');
+}
+// The sheet keeps the old notes when it is sent none, so an edit that leaves
+// nothing to note says so instead
+function notesToSend(c, pickup) {
+  return sheetFeeFields(c).notes || (pickup._editing && pickup.notes ? 'Edited in app' : '');
+}
 // Booking Fee, Booking Paid and Notes as the sheet holds them for a collection
 function sheetFeeFields(c) {
   const ex = Number(c.express) || 0, pack = Number(c.packing) || 0, extra = ex + pack;
@@ -4612,7 +4621,7 @@ function savedCollectionFields(c, pickup) {
     status: 'Completed',
     paperKg: c.paper, frameKg: c.frame, otherKg: c.other, boxTare: c.tare, netWeight: c.netWeight,
     serviceTotal: c.serviceTotal, bookingFee: sf.fee, bookingPaid: sf.paid,
-    notes: [sf.notes, disc ? 'Discount: $' + disc.toFixed(2) : ''].filter(Boolean).join('; '),
+    notes: [notesToSend(c, pickup), disc ? 'Discount: $' + disc.toFixed(2) : ''].filter(Boolean).join('; '),
     tips: c.tips, totalCollected: c.totalDue, paymentMethod: c.paymentMethod,
     paymentStatus: c.paymentMethod === 'Cash' || pickup.paymentStatus === 'Received' ? 'Received' : 'Pending',
     customerType: getToggle('toggle-collect-type') || 'Home'
@@ -4628,7 +4637,7 @@ async function syncCollectionToSheet(pickup, collectionData) {
   // much of that fee was Express. If the fee itself was paid online, only the
   // Express part is still to collect.
   // Packing / carrying out goes the same way.
-  const { fee: sheetFee, paid: sheetPaid, notes: sheetNotes } = sheetFeeFields(collectionData);
+  const { fee: sheetFee, paid: sheetPaid } = sheetFeeFields(collectionData);
   const body = {
     action: 'saveCollection',
     row: pickup.row || null,
@@ -4647,7 +4656,7 @@ async function syncCollectionToSheet(pickup, collectionData) {
     tips: collectionData.tips,
     discount: collectionData.discount,
     paymentMethod: collectionData.paymentMethod,
-    notes: sheetNotes,
+    notes: notesToSend(collectionData, pickup),
     referral: pickup.referral || '',
     customerType: getToggle('toggle-collect-type') || 'Home',
     paymentReceived: (collectionData.paymentMethod === 'Cash' || pickup.paymentStatus === 'Received') ? 'Yes' : 'No'
@@ -5174,6 +5183,7 @@ function editCompleted() {
   const discount = Number(pick(h.discount, discM ? discM[1] : 0)) || 0;
   document.getElementById('c-tips').value = tips ? tips : '';
   document.getElementById('c-discount').value = discount ? discount : '';
+  document.getElementById('c-remarks').value = pick(h.notes, remarksFromNotes(b.notes));
   // The sheet's Booking Fee holds the Express add-on too; the note says how much
   const exM = String(b.notes || '').match(/Express:\s*\$([\d.]+)/i);
   const sheetExpress = exM ? Number(exM[1]) || 0 : 0;
