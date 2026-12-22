@@ -10065,7 +10065,7 @@ function chaseReminder(i) {
   const total = Number(b.totalCollected).toFixed(2);
   let msg = `Salam ${b.name}, ni Hambali from ShredRite.\n\n`;
   msg += `Just a gentle reminder for your collection on ${formatDateStr(b.date, { day: 'numeric', month: 'long' })}: *$${total}*.\n\n`;
-  msg += `You can PayNow to *83831987* whenever convenient, no rush.\n\nJazakAllahu khairan!`;
+  msg += `You can PayNow to ${payNowTarget(paynowToFor(b.id, b.notes))} whenever convenient, no rush.\n\nJazakAllahu khairan!`;
   const phone = cleanPhone(b.phone);
   window.open(phone ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
 }
