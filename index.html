@@ -2762,7 +2762,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-22.3';
+const APP_VERSION = '2026-12-22.4';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -6130,7 +6130,7 @@ async function saveBooking() {
   const availableFrom = document.getElementById('b-avail').value || '';
   const feeRaw = document.getElementById('b-fee').value;
   const fee = feeRaw === '' ? 20 : (parseFloat(feeRaw) || 0);
-  const paid = getToggle('toggle-booking-paid');
+  const paid = getToggle('toggle-booking-paid') || 'No';
   const referralSel = document.getElementById('b-referral-select').value;
   const referral = (referralSel === 'OTHER'
     ? document.getElementById('b-referral').value.trim()
