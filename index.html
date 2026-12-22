@@ -5608,6 +5608,7 @@ async function prepareReceiptImage() {
   if (receiptImgBusy) { await receiptImgBusy; return prepareReceiptImage(); }   // that one may show the bill before a change
   receiptImgBusy = (async () => {
     try {
+      await null;   // so a failure here still ends after receiptImgBusy is set, never before
       // From the SHREDRITE header down to the end of the collection photos
       const el = document.getElementById('receipt-capture');
       const lowMem = navigator.deviceMemory ? navigator.deviceMemory < 4 : /Android/i.test(navigator.userAgent);
