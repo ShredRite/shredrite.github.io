@@ -5101,7 +5101,7 @@ function sendCompletedPaymentMsg() {
   const phone = cleanPhone(viewedBooking.phone);
   const payMethod = viewedBooking.paymentMethod || 'PayNow';
 
-  const vInst = viewedBooking.customerType === 'Institution' || !!viewedBooking.certNum;
+  const vInst = isInstitutionBooking(viewedBooking);
   const vTip = tipLine(viewedBooking.tips, vInst);
   let waMsg = '';
   if (payMethod === 'PayNow') {
@@ -5110,7 +5110,7 @@ function sendCompletedPaymentMsg() {
     waMsg = `Salam ${viewedBooking.name}, here is your invoice.\n\nTotal amount: *$${total.toFixed(2)}* (Cash).${vTip}\n\nJazakAllahu khairan!`;
   }
 
-  waMsg += riianaNote(phone, viewedBooking.customerType === 'Institution' || !!viewedBooking.certNum);
+  waMsg += riianaNote(phone, vInst);
   if (phone) {
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(waMsg)}`, '_blank');
     toast('Payment message sent');
@@ -5679,15 +5679,15 @@ function sendPaymentMessage() {
   const c = currentPickup._collection;
   let waMsg = '';
   if (c.paymentMethod === 'PayNow') {
-    const cInst = (getToggle('toggle-collect-type') || currentPickup.customerType) === 'Institution' || !!currentPickup.certNum;
+    const cInst = (getToggle('toggle-collect-type') || currentPickup.customerType) === 'Institution' || isInstitutionBooking(currentPickup);
     waMsg = `Salam ${currentPickup.name}, here is your invoice.\n\nPlease pay *$${c.totalDue.toFixed(2)}* via PayNow to ${payNowTarget(c.paynowTo)}.${tipLine(c.tips, cInst)}\n\nJazakAllahu khairan for trusting us with your items!`;
   } else {
-    const cInstCash = (getToggle('toggle-collect-type') || currentPickup.customerType) === 'Institution' || !!currentPickup.certNum;
+    const cInstCash = (getToggle('toggle-collect-type') || currentPickup.customerType) === 'Institution' || isInstitutionBooking(currentPickup);
     waMsg = `Salam ${currentPickup.name}, here is your invoice.\n\nTotal amount: *$${c.totalDue.toFixed(2)}* (Cash).${tipLine(c.tips, cInstCash)}\n\nJazakAllahu khairan!`;
   }
 
   const phone = cleanPhone(currentPickup.phone);
-  waMsg += riianaNote(phone, (getToggle('toggle-collect-type') || currentPickup.customerType) === 'Institution');
+  waMsg += riianaNote(phone, (getToggle('toggle-collect-type') || currentPickup.customerType) === 'Institution' || isInstitutionBooking(currentPickup));
   if (phone) {
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(waMsg)}`, '_blank');
     toast('Payment message sent');
@@ -5710,7 +5710,7 @@ function updateTipInvite(tips) {
   const el = document.getElementById('r-tip-note');
   if (el) {
     const isInst = (getToggle('toggle-collect-type') || (currentPickup && currentPickup.customerType)) === 'Institution'
-      || !!(currentPickup && currentPickup.certNum);
+      || !!(currentPickup && isInstitutionBooking(currentPickup));
     el.classList.toggle('hidden', !tipLine(tips, isInst));
   }
   markQuickTip(tips);
