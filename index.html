@@ -4630,6 +4630,11 @@ function sheetFeeFields(c) {
 
 // A saved collection as the sheet will send it back, for the copies on this
 // phone: without it a payment message resent before the next sync had no total
+function alreadyPaid(c, pickup) {
+  if (c.paymentMethod === 'Cash') return true;
+  // Cash corrected to PayNow: the cash never came, so the PayNow is still due
+  return isPaidStatus(pickup.paymentStatus) && String(pickup.paymentMethod || '') !== 'Cash';
+}
 function savedCollectionFields(c, pickup) {
   const sf = sheetFeeFields(c), disc = Number(c.discount) || 0;
   return {
@@ -4638,7 +4643,7 @@ function savedCollectionFields(c, pickup) {
     serviceTotal: c.serviceTotal, bookingFee: sf.fee, bookingPaid: sf.paid,
     notes: [notesToSend(c, pickup), disc ? 'Discount: $' + disc.toFixed(2) : ''].filter(Boolean).join('; '),
     tips: c.tips, totalCollected: c.totalDue, paymentMethod: c.paymentMethod,
-    paymentStatus: c.paymentMethod === 'Cash' || isPaidStatus(pickup.paymentStatus) ? 'Received' : 'Pending',
+    paymentStatus: alreadyPaid(c, pickup) ? 'Received' : 'Pending',
     customerType: getToggle('toggle-collect-type') || 'Home'
   };
 }
@@ -4674,7 +4679,7 @@ async function syncCollectionToSheet(pickup, collectionData) {
     notes: notesToSend(collectionData, pickup),
     referral: pickup.referral || '',
     customerType: getToggle('toggle-collect-type') || 'Home',
-    paymentReceived: (collectionData.paymentMethod === 'Cash' || isPaidStatus(pickup.paymentStatus)) ? 'Yes' : 'No'
+    paymentReceived: alreadyPaid(collectionData, pickup) ? 'Yes' : 'No'
   };
 
   try {
@@ -5183,8 +5188,11 @@ function editCompleted() {
   if (!currentPickup) return;
   currentPickup._editing = true;
 
-  // The phone's own record is the freshest; the sheet row fills any gaps
-  const h = getHistory().find(x => x.bookingId === b.id) || {};
+  // The saved copy holds what the sheet holds, corrections made there included.
+  // The phone's own record is used only while an edit still waits to reach the
+  // sheet, or when the copy has no figures.
+  const waiting = getFailedQueue().some(q => q.body && q.body.action === 'saveCollection' && q.body.row === b.row);
+  const h = waiting || b.totalCollected == null ? getHistory().find(x => x.bookingId === b.id) || {} : {};
   const pick = (a, c) => (a != null && a !== '' ? a : c);
   const kg = v => { const n = Number(v) || 0; return n < 0.001 ? 0 : Math.round(n * 100) / 100; };
   weightEntries = {
@@ -5194,7 +5202,7 @@ function editCompleted() {
   ['paper', 'frame', 'other', 'tare'].forEach(cat => renderEntries(cat));
   calcWeights();
 
-  const tips = Number(pick(h.tips, b.tips)) || 0;
+  const tips = Number(pick(h.tips, tipsOf(b))) || 0;
   const discM = String(b.notes || '').match(/Discount:\s*\$([\d.]+)/i);
   const discount = Number(pick(h.discount, discM ? discM[1] : 0)) || 0;
   document.getElementById('c-tips').value = tips ? tips : '';
@@ -5207,9 +5215,12 @@ function editCompleted() {
   const sheetPacking = packingFromNotes(b.notes);
   document.getElementById('c-packing').checked = Number(pick(h.packing, sheetPacking)) > 0;
   document.getElementById('c-booking-fee').value = pick(h.bookingFee, b.bookingFee != null ? Math.max(0, b.bookingFee - sheetExpress - sheetPacking) : 20);
-  setToggle('toggle-paid', pick(h.bookingPaid, b.bookingPaid) === 'Yes' ? 'Yes' : 'No');
+  const feeOnline = b.bookingPaid === 'Yes' || /Booking fee paid online/.test(String(b.notes || ''));
+  setToggle('toggle-paid', pick(h.bookingPaid, feeOnline ? 'Yes' : 'No') === 'Yes' ? 'Yes' : 'No');
   setToggle('toggle-payment', pick(h.paymentMethod, b.paymentMethod) || 'PayNow');
-  setToggle('toggle-paynow-to', paynowToFor(b.id, b.notes));
+  // A cash one has no PayNow choice saved: start it as a new collection does
+  const wasPayNow = pick(h.paymentMethod, b.paymentMethod) !== 'Cash';
+  setToggle('toggle-paynow-to', !wasPayNow || h.paynowTo === 'shredrite' || (!h.paynowTo && paidToOf(b) === 'company') ? 'shredrite' : 'personal');
   syncPayNowToVisibility();
   setToggle('toggle-collect-type', (b.customerType === 'Institution' || b.certNum) ? 'Institution' : 'Home');
   document.getElementById('collect-edit-banner').classList.remove('hidden');
