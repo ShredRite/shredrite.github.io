@@ -4961,7 +4961,8 @@ function renderPickups() {
 let viewedBooking = null;
 
 function viewCompleted(bookingId) {
-  const b = findBooking(bookingId);
+  // Completed elsewhere, or saved offline: this phone can still hold it as open
+  const b = safeParse('sr_filtered_bookings', []).find(x => x.id === bookingId && x.status === 'Completed') || findBooking(bookingId);
   if (!b) { toast('Booking not found'); return; }
 
   viewedBooking = b;
@@ -5125,9 +5126,9 @@ function sendCompletedPaymentMsg() {
 /* ══════════════════════════════════════════════════════════════
    COLLECTION FORM
    ══════════════════════════════════════════════════════════════ */
-function startCollection(bookingId) {
+function startCollection(bookingId, saved) {
   // findBooking also searches sr_filtered_bookings so cards on the All tab work
-  currentPickup = findBooking(bookingId);
+  currentPickup = saved ? { ...saved } : findBooking(bookingId);
   if (!currentPickup) { toast('Booking not found'); return; }
 
   document.getElementById('collect-name').textContent = currentPickup.name;
@@ -5178,7 +5179,7 @@ function editCompleted() {
   if (!viewedBooking) return;
   const b = viewedBooking;
   if (!b.row) { toast('This one has not reached the sheet yet. Sync, then edit.'); return; }
-  startCollection(b.id);
+  startCollection(b.id, b);
   if (!currentPickup) return;
   currentPickup._editing = true;
 
