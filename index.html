@@ -6314,10 +6314,8 @@ async function loadRevenueSummary() {
       totalFrame += b.frameKg || 0;
     });
 
-    // Sum tips from local history where available, else approximate
-    const localHistory = getHistory();
     bookings.forEach(b => {
-      totalTips += tipsOf(b, localHistory);
+      totalTips += tipsOf(b);
     });
 
     const count = bookings.length;
@@ -9516,11 +9514,9 @@ function esc(str) {
   return d.innerHTML;
 }
 
-// The tip on a saved collection: the phone's record, else the sheet's Tips, else
-// what is left of the total after the service, the fee and any discount
-function tipsOf(b, history) {
-  const h = (history || getHistory()).find(x => x.bookingId === b.id);
-  if (h && h.tips != null) return Number(h.tips) || 0;
+// The tip inside a saved collection's total: the sheet's Tips where it sends
+// them, else what is left after the service, the fee and any discount
+function tipsOf(b) {
   if (b.tips != null && b.tips !== '') return Number(b.tips) || 0;
   const disc = Number((String(b.notes || '').match(/Discount:\s*\$([\d.]+)/i) || [])[1]) || 0;
   return Math.max(0, Math.round(((b.totalCollected || 0) - (b.serviceTotal || 0) - collectedFee(b) + disc) * 100) / 100);
