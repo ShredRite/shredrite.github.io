@@ -2940,8 +2940,10 @@ function getBookings() {
 }
 function findBooking(id) {
   const b = getBookings().find(x => x.id === id);
-  if (b) return b;
-  return safeParse('sr_filtered_bookings', []).find(x => x.id === id) || null;
+  if (b && b.status !== 'Completed') return b;
+  // A finished collection: the Completed / All list holds the sheet's figures
+  const s = safeParse('sr_filtered_bookings', []).find(x => x.id === id);
+  return (s && s.status === 'Completed' ? s : b || s) || null;
 }
 function saveBookings(data) {
   safeStore.setItem('sr_bookings', JSON.stringify(data));
@@ -4602,6 +4604,21 @@ function sheetFeeFields(c) {
   };
 }
 
+// A saved collection as the sheet will send it back, for the copies on this
+// phone: without it a payment message resent before the next sync had no total
+function savedCollectionFields(c, pickup) {
+  const sf = sheetFeeFields(c), disc = Number(c.discount) || 0;
+  return {
+    status: 'Completed',
+    paperKg: c.paper, frameKg: c.frame, otherKg: c.other, boxTare: c.tare, netWeight: c.netWeight,
+    serviceTotal: c.serviceTotal, bookingFee: sf.fee, bookingPaid: sf.paid,
+    notes: [sf.notes, disc ? 'Discount: $' + disc.toFixed(2) : ''].filter(Boolean).join('; '),
+    tips: c.tips, totalCollected: c.totalDue, paymentMethod: c.paymentMethod,
+    paymentStatus: c.paymentMethod === 'Cash' || pickup.paymentStatus === 'Received' ? 'Received' : 'Pending',
+    customerType: getToggle('toggle-collect-type') || 'Home'
+  };
+}
+
 /* ── Sync: Push collection to Google Sheet ────────────────── */
 async function syncCollectionToSheet(pickup, collectionData) {
   if (!SYNC_ENABLED) return;
@@ -4920,13 +4937,7 @@ function renderPickups() {
 let viewedBooking = null;
 
 function viewCompleted(bookingId) {
-  // Find booking in local storage or filtered bookings
-  let bookings = getBookings();
-  let b = bookings.find(x => x.id === bookingId);
-  if (!b) {
-    const filtered = JSON.parse(safeStore.getItem('sr_filtered_bookings') || '[]');
-    b = filtered.find(x => x.id === bookingId);
-  }
+  const b = findBooking(bookingId);
   if (!b) { toast('Booking not found'); return; }
 
   viewedBooking = b;
@@ -5782,35 +5793,21 @@ async function saveCollection() {
   if (hAt !== -1) history[hAt] = entry; else history.unshift(entry);
   saveHistoryData(history);
 
-  // Keep the All-tab copy in step so the edited figures show straight away
-  if (currentPickup._editing) {
+  // Keep both copies on this phone in step, so the figures show straight away
+  const saved = savedCollectionFields(c, currentPickup);
+  const applySaved = extra => {
     const filtered = safeParse('sr_filtered_bookings', []);
     const f = filtered.find(x => x.id === currentPickup.id);
-    if (f) {
-      Object.assign(f, {
-        paperKg: c.paper, frameKg: c.frame, otherKg: c.other, boxTare: c.tare, netWeight: c.netWeight,
-        serviceTotal: c.serviceTotal, bookingFee: c.bookingFee, bookingPaid: c.bookingPaid,
-        tips: c.tips, totalCollected: c.totalDue, paymentMethod: c.paymentMethod
-      });
-      // Packing is read back from the notes, so show what the sheet will hold
-      if (c.packing || packingFromNotes(f.notes)) {
-        const sf = sheetFeeFields(c);
-        Object.assign(f, { bookingFee: sf.fee, bookingPaid: sf.paid, notes: sf.notes });
-      }
-      safeStore.setItem('sr_filtered_bookings', JSON.stringify(filtered));
-    }
-  }
-
-  // Mark booking as completed in local bookings
-  const bookings = getBookings();
-  const bIdx = bookings.findIndex(b => b.id === currentPickup.id);
-  if (bIdx !== -1) {
-    bookings[bIdx].status = 'Completed';
-    saveBookings(bookings);
-  }
+    if (f) { Object.assign(f, saved, extra); safeStore.setItem('sr_filtered_bookings', JSON.stringify(filtered)); }
+    const bookings = getBookings();
+    const l = bookings.find(x => x.id === currentPickup.id);
+    if (l) { Object.assign(l, saved, extra); saveBookings(bookings); }
+  };
+  applySaved();
 
   // Sync to Google Sheet
   const certNum = await syncCollectionToSheet(currentPickup, c);
+  if (certNum) applySaved({ certNum });
   if (c.paymentMethod === 'Cash' || (c.paymentMethod === 'PayNow' && c.paynowTo !== 'shredrite')) {
     const amt = Number(c.totalDue || 0).toFixed(2);
     setTimeout(() => toast('Flagged: $' + amt + ' went to you, not ShredRite. Transfer it to ShredRite.'), 1800);
