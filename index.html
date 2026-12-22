@@ -9782,8 +9782,10 @@ function setOwnerLimit(v) {
 // Where a completed collection's money went: 'company', 'personal' (his PayNow), 'cash' or 'unknown'
 function paidToOf(b) {
   const notes = String(b.notes || '');
-  if (/PayNow to ShredRite UEN/i.test(notes) || /^Invoiced SR-INV/i.test(notes)) return 'company';
+  if (/^Invoiced SR-INV/i.test(notes)) return 'company';
   if (/^DROP-/i.test(String(b.referral || ''))) return 'company';   // masjid drop-offs pay the ShredRite QR
+  if (String(b.paymentMethod || '').trim().toLowerCase() === 'cash') return 'cash';   // even with a PayNow note left from before an edit
+  if (/PayNow to ShredRite UEN/i.test(notes)) return 'company';
   const h = getHistory().find(x => x.bookingId === b.id);
   if (h && h.paynowTo === 'shredrite' && h.paymentMethod === 'PayNow') return 'company';
   const pm = String(b.paymentMethod || '').trim().toLowerCase();
