@@ -2762,7 +2762,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-22.4';
+const APP_VERSION = '2026-12-22.5';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -4266,7 +4266,7 @@ function packingFromNotes(notes) {
 }
 function isInstitutionBooking(b) {
   return b.customerType === 'Institution' || !!b.certNum
-    || /\b(masjid|mosque|surau|musolla|madrasah|madrasa)\b/i.test(b.name || '');
+    || /\b(masjid|mosque|surau|musolla|madrasah|madrasa|mpms)\b/i.test(b.name || '');
 }
 
 /* ── Reminder WhatsApp ────────────────────────────────────── */
