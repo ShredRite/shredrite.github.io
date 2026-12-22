@@ -2873,6 +2873,12 @@ async function bookingAlreadyInSheet(b) {
     (tail.length === 8 && String(x.phone || '').replace(/\D/g, '').slice(-8) === tail)));
   return hit ? (hit.row || true) : null;
 }
+// Is this queue item the first save of that booking? Same day, name and phone
+function isWaitingSaveOf(item, b) {
+  const n = x => String(x || '').trim().toLowerCase();
+  return !!(item.body && item.body.action === 'addBooking' && item.body.date === b.date
+    && n(item.body.name) === n(b.name) && samePhoneOrUnknown(item.body.phone, b.phone));
+}
 // Tie a booking made in the app to its sheet row, so completing it later
 // updates that row instead of adding a second one
 function linkLocalBooking(b, row) {
@@ -3425,10 +3431,10 @@ async function saveStopAvail(forced) {
 
   if (!toSheet) {
     // Not in the sheet yet: its waiting save carries the new time
-    const q = getFailedQueue(), nm = String(booking.name || '').trim().toLowerCase();
+    const q = getFailedQueue();
     let changed = false;
     q.forEach(it => {
-      if (it.body && it.body.action === 'addBooking' && it.body.date === booking.date && String(it.body.name || '').trim().toLowerCase() === nm) {
+      if (isWaitingSaveOf(it, booking)) {
         it.body.availableFrom = value; changed = true;
       }
     });
@@ -4111,10 +4117,10 @@ function saveAssignedTimes() {
     if (!SYNC_ENABLED) return;
     if (!b.row) {
       // Not in the sheet yet: its waiting save carries the time
-      const q = getFailedQueue(), nm = String(b.name || '').trim().toLowerCase();
+      const q = getFailedQueue();
       let hit = false;
       q.forEach(it => {
-        if (it.body && it.body.action === 'addBooking' && it.body.date === b.date && String(it.body.name || '').trim().toLowerCase() === nm) { it.body.time = u.time; hit = true; }
+        if (isWaitingSaveOf(it, b)) { it.body.time = u.time; hit = true; }
       });
       if (hit) saveFailedQueue(q);
       return;
@@ -9308,8 +9314,7 @@ async function cancelPickup(bookingId, btn) {
     // Booking never reached the sheet: also drop any queued addBooking for it
     // so the retry queue cannot recreate it as a fresh Scheduled row
     const q = getFailedQueue();
-    const kept = q.filter(item => !(item.body && item.body.action === 'addBooking'
-      && item.body.name === booking.name && item.body.date === booking.date));
+    const kept = q.filter(item => !isWaitingSaveOf(item, booking));
     if (kept.length !== q.length) saveFailedQueue(kept);
     toast('Booking cancelled');
   }
@@ -9388,6 +9393,10 @@ async function saveEditPickup() {
       toast('Saved locally (will sync later)');
     }
   } else {
+    // Not in the sheet yet: its waiting save carries the new details
+    const q = getFailedQueue();
+    const it = q.find(x => isWaitingSaveOf(x, booking));
+    if (it) { Object.assign(it.body, { name, phone, address, email, availableFrom }); saveFailedQueue(q); }
     markLocal(false);
     toast('Customer details updated');
   }
