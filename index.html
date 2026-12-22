@@ -2869,7 +2869,7 @@ async function bookingAlreadyInSheet(b) {
   const name = String(b.name || '').trim().toLowerCase();
   const tail = String(b.phone || '').replace(/\D/g, '').slice(-8);
   const hit = list.find(x => x.date === b.date && (
-    String(x.name || '').trim().toLowerCase() === name ||
+    (String(x.name || '').trim().toLowerCase() === name && samePhoneOrUnknown(x.phone, b.phone)) ||
     (tail.length === 8 && String(x.phone || '').replace(/\D/g, '').slice(-8) === tail)));
   return hit ? (hit.row || true) : null;
 }
@@ -2880,7 +2880,7 @@ function linkLocalBooking(b, row) {
   const list = getBookings();
   const name = String(b.name || '').trim().toLowerCase();
   const local = list.find(x => !x.row && String(x.id || '').startsWith('b_') && x.date === b.date
-    && String(x.name || '').trim().toLowerCase() === name);
+    && String(x.name || '').trim().toLowerCase() === name && samePhoneOrUnknown(x.phone, b.phone));
   if (local) { local.row = row; saveBookings(list); }
 }
 let _retryingWrites = false;
@@ -2965,11 +2965,19 @@ function isClosedStatus(status) {
   return status === 'Completed' || status === 'Cancelled' || status === 'Duplicate';
 }
 
+// Two customers can share a name on one day: different phone numbers mean
+// different people. With a number missing, the name decides as before.
+function samePhoneOrUnknown(p1, p2) {
+  const t = p => { const d = String(p || '').replace(/\D/g, ''); return d.length >= 8 ? d.slice(-8) : ''; };
+  return !t(p1) || !t(p2) || t(p1) === t(p2);
+}
+
 // Deduplicate bookings: same name+date = duplicate, keep highest row (most recent sheet entry)
 function deduplicateBookings(bookings) {
   const seen = new Map();
   bookings.forEach(b => {
-    const key = (b.name || '').trim().toLowerCase() + '|' + (b.date || '');
+    let key = (b.name || '').trim().toLowerCase() + '|' + (b.date || '');
+    while (seen.has(key) && seen.get(key).id !== b.id && !samePhoneOrUnknown(seen.get(key).phone, b.phone)) key += '|';
     const existing = seen.get(key);
     if (!existing) {
       seen.set(key, b);
@@ -9420,7 +9428,7 @@ function confirmReschedule() {
     return list.filter(b => {
       if (b.id === rescheduleId) return true; // keep the one we are updating
       const bName = (b.name || '').trim().toLowerCase();
-      return !(bName === nameKey && b.date === oldDate);
+      return !(bName === nameKey && b.date === oldDate && samePhoneOrUnknown(b.phone, target.phone));
     });
   }
 
