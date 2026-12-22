@@ -4985,17 +4985,7 @@ function viewCompleted(bookingId) {
     document.getElementById('vc-paynow-qr').classList.add('hidden');
   }
 
-  // Tips: if available from local history use that, otherwise estimate from totals
-  let currentTips = 0;
-  const localHistory = getHistory();
-  const localEntry = localHistory.find(h => h.bookingId === b.id);
-  if (localEntry && localEntry.tips != null) {
-    currentTips = localEntry.tips;
-  } else {
-    // Estimate: total - service - fee collected on-site (may be off if discount was applied)
-    currentTips = Math.max(0, (b.totalCollected || 0) - (b.serviceTotal || 0) - collectedFee(b));
-  }
-  document.getElementById('vc-tip-edit').value = currentTips > 0 ? currentTips.toFixed(0) : 0;
+  document.getElementById('vc-tip-edit').value = Math.round(tipsOf(b) * 100) / 100;
 
   showPage('view-completed');
 }
@@ -5006,16 +4996,23 @@ function updateCompletedTip() {
   const newTips = parseFloat(document.getElementById('vc-tip-edit').value) || 0;
 
   // Update local state: recalculate total
-  const oldTips = Math.max(0, (viewedBooking.totalCollected || 0) - (viewedBooking.serviceTotal || 0) - collectedFee(viewedBooking));
-  const newTotal = (viewedBooking.totalCollected || 0) - oldTips + newTips;
+  const newTotal = Math.round(((viewedBooking.totalCollected || 0) - tipsOf(viewedBooking) + newTips) * 100) / 100;
   viewedBooking.totalCollected = newTotal;
+  viewedBooking.tips = newTips;
+  // and keep it in the copies on this phone, or the old total comes back
+  const keep = list => { const x = list.find(y => y.id === viewedBooking.id); if (x && x.status === 'Completed') { x.totalCollected = newTotal; x.tips = newTips; } return list; };
+  saveBookings(keep(getBookings()));
+  safeStore.setItem('sr_filtered_bookings', JSON.stringify(keep(safeParse('sr_filtered_bookings', []))));
+  if (!document.getElementById('vc-paynow-qr').classList.contains('hidden')) {
+    renderPayNowQR('vc-paynow-qr', 'vc-paynow-qr-code', newTotal, viewedBooking.orderNum || viewedBooking.name, paynowToFor(viewedBooking.id, viewedBooking.notes));
+  }
 
   // Update local history
   const history = getHistory();
   const hIdx = history.findIndex(h => h.bookingId === viewedBooking.id);
   if (hIdx !== -1) {
     history[hIdx].tips = newTips;
-    history[hIdx].totalCollected = newTotal;
+    history[hIdx].totalDue = newTotal;
     saveHistoryData(history);
   }
 
@@ -5025,7 +5022,8 @@ function updateCompletedTip() {
 
   if (viewedBooking.row && SYNC_ENABLED) {
     const body = { action: 'updateTips', row: viewedBooking.row, tips: newTips };
-    apiPost(body).then(() => {
+    apiPost(body).then(r => r.json()).then(data => {
+      if (data.error) throw new Error(data.error);
       toast('Tip updated to $' + newTips.toFixed(2) + ' and synced');
     }).catch(err => {
       console.error('Tip update error:', err);
@@ -6291,9 +6289,7 @@ async function loadRevenueSummary() {
     // Sum tips from local history where available, else approximate
     const localHistory = getHistory();
     bookings.forEach(b => {
-      const local = localHistory.find(h => h.bookingId === b.id);
-      if (local && local.tips != null) totalTips += local.tips;
-      else totalTips += Math.max(0, (b.totalCollected || 0) - (b.serviceTotal || 0) - collectedFee(b));
+      totalTips += tipsOf(b, localHistory);
     });
 
     const count = bookings.length;
@@ -9490,6 +9486,16 @@ function esc(str) {
   const d = document.createElement('div');
   d.textContent = str;
   return d.innerHTML;
+}
+
+// The tip on a saved collection: the phone's record, else the sheet's Tips, else
+// what is left of the total after the service, the fee and any discount
+function tipsOf(b, history) {
+  const h = (history || getHistory()).find(x => x.bookingId === b.id);
+  if (h && h.tips != null) return Number(h.tips) || 0;
+  if (b.tips != null && b.tips !== '') return Number(b.tips) || 0;
+  const disc = Number((String(b.notes || '').match(/Discount:\s*\$([\d.]+)/i) || [])[1]) || 0;
+  return Math.max(0, Math.round(((b.totalCollected || 0) - (b.serviceTotal || 0) - collectedFee(b) + disc) * 100) / 100);
 }
 
 // Booking fee that was actually collected on-site (Shopify-paid fees are not in totalCollected)
