@@ -1732,8 +1732,9 @@ textarea.form-input {
 
       <div class="discount-row" style="margin-top:8px;">
         <label>Express ($)</label>
-        <input type="number" id="c-express" inputmode="decimal" step="1" min="0" placeholder="0" value="">
-        <button type="button" class="tip-quick" style="flex:none;padding:8px 12px;" onclick="document.getElementById('c-express').value = EXPRESS_FEE">+$20</button>
+        <input type="number" id="c-express" inputmode="decimal" step="1" min="0" placeholder="0" value="" style="min-width:0;" oninput="syncExpressQuick('c')">
+        <button type="button" class="tip-quick" style="flex:none;padding:8px 10px;" onclick="tapExpress('c', EXPRESS_FEES.queue)">+$20</button>
+        <button type="button" class="tip-quick" style="flex:none;padding:8px 10px;" onclick="tapExpress('c', EXPRESS_FEES.week)">+$50</button>
       </div>
 
       <label class="express-tick" for="c-packing" style="margin-top:8px;">
@@ -2012,10 +2013,15 @@ textarea.form-input {
         <input type="number" class="form-input" id="b-fee" value="20" inputmode="decimal" step="1" min="0">
       </div>
 
-      <label class="express-tick" for="b-express">
-        <input type="checkbox" id="b-express" onchange="syncExpressAsk()">
-        <span><strong>Express collection (+$20)</strong><br><small>Collected within 3 days. Codes don't discount it.</small></span>
-      </label>
+      <div class="form-group">
+        <label class="form-label" for="b-express">Express ($)</label>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="number" class="form-input" id="b-express" inputmode="decimal" step="1" min="0" placeholder="0" value="" style="flex:1;min-width:0;" oninput="syncExpressAsk()">
+          <button type="button" class="tip-quick" style="flex:none;padding:11px 14px;" onclick="tapExpress('b', EXPRESS_FEES.queue)">+$20</button>
+          <button type="button" class="tip-quick" style="flex:none;padding:11px 14px;" onclick="tapExpress('b', EXPRESS_FEES.week)">+$50</button>
+        </div>
+        <div class="form-hint">+$50 within 7 days, +$20 for a later full week. Codes don't discount it.</div>
+      </div>
 
       <label class="form-label">Booking Paid?</label>
       <div class="toggle-group" id="toggle-booking-paid">
@@ -2762,7 +2768,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-22.5';
+const APP_VERSION = '2026-12-28.1';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -5162,8 +5168,9 @@ function startCollection(bookingId, saved) {
   ['c-tips', 'c-discount', 'c-remarks'].forEach(id => {
     document.getElementById(id).value = '';
   });
-  document.getElementById('c-booking-fee').value = (currentPickup.bookingFee != null ? currentPickup.bookingFee : 20);
+  document.getElementById('c-booking-fee').value = (currentPickup.bookingFee != null ? currentPickup.bookingFee - expressInFee(currentPickup) : 20);
   document.getElementById('c-express').value = expressFor(currentPickup) || '';
+  syncExpressQuick('c');
   document.getElementById('c-packing').checked = false;
   document.getElementById('net-weight-display').textContent = '0.00 kg';
 
@@ -5218,6 +5225,7 @@ function editCompleted() {
   const exM = String(b.notes || '').match(/Express:\s*\$([\d.]+)/i);
   const sheetExpress = exM ? Number(exM[1]) || 0 : 0;
   document.getElementById('c-express').value = Number(pick(h.express, sheetExpress)) || '';
+  syncExpressQuick('c');
   const sheetPacking = packingFromNotes(b.notes);
   document.getElementById('c-packing').checked = Number(pick(h.packing, sheetPacking)) > 0;
   document.getElementById('c-booking-fee').value = pick(h.bookingFee, b.bookingFee != null ? Math.max(0, b.bookingFee - sheetExpress - sheetPacking) : 20);
@@ -5922,7 +5930,7 @@ function parseAvailFrom(text) {
 }
 
 function parseCustomerDetails(text) {
-  const out = { name: '', phone: '', address: '', date: '', slot: '', code: '', availableFrom: '', express: false };
+  const out = { name: '', phone: '', address: '', date: '', slot: '', code: '', availableFrom: '', express: false, expressFee: 0, expressWhen: '', clearBy: '' };
   // Booking lines from the website's WhatsApp message (or typed the same way)
   const BOOK = /^(date|tarikh|time|slot|masa|discount\s*code|promo\s*code|code|area|masjid\s*give-?back|give-?back)\s*[:\-]\s*(.*)$/i;
   const PHONE = /(?:\+?65[\s-]?)?([689]\d{3})[\s-]?(\d{4})(?!\d)/;
@@ -5936,21 +5944,31 @@ function parseCustomerDetails(text) {
     // the website's opening line, and its "My details:" heading
     .filter(l => !/^(assalamualaikum|salam)\b.*\b(book|collection)\b/i.test(l) && !/^\*?my details\s*:?\*?$/i.test(l));
 
+  // "Must be cleared by: 5 Jan" from the website's Express option, often left
+  // blank. Kept away from the name, the address and the "free from" time.
+  const CLEAR_BY = /^must be cleared by\s*[:\-]?\s*(.*)$/i;
   let labelled = false, current = null;
   const loose = [];
   lines.forEach(l => {
+    const cb = l.match(CLEAR_BY);
+    if (cb) { out.clearBy = cb[1].trim(); current = null; return; }
     // A line about when they are home ("only free after 2pm") is not a name or address
     if (AVAIL_RE.test(l) && !/\d{6}|\d{8}/.test(l.replace(/[\s-]/g, ''))) {
       out.availableFrom = parseAvailFrom(l) || out.availableFrom;
       current = null;
       return;
     }
-    // "Express collection: yes (+$20)" from the website's Express option
-    if (/^express(\s*collection)?\s*[:\-]\s*(yes|ya|y)\b/i.test(l)) { out.express = true; current = null; return; }
+    // "Express: yes (+$50, $60 to book)" from the website's Express option. The
+    // amount is the price the customer saw, so it is the one that counts.
+    if (/^express(\s*collection)?\s*[:\-]\s*(yes|ya|y)\b/i.test(l)) {
+      out.express = true; current = null;
+      out.expressFee = Number((l.match(/\+\s*S?\$\s*(\d+(?:\.\d+)?)/i) || [])[1]) || 0;
+      return;
+    }
     const bk = l.match(BOOK);
     if (bk) {
       const k = bk[1].toLowerCase(), v = bk[2].trim();
-      if (/date|tarikh/.test(k)) { if (/^express\b/i.test(v)) out.express = true; else out.date = parseBookingDate(v) || out.date; }
+      if (/date|tarikh/.test(k)) { if (/^express\b/i.test(v)) { out.express = true; out.expressWhen = v.replace(/^express\s*,?\s*/i, '').replace(/\s*\(.*$/, ''); } else out.date = parseBookingDate(v) || out.date; }
       else if (/time|slot|masa/.test(k)) out.slot = parseBookingSlot(v) || out.slot;
       else if (/code/.test(k)) out.code = v.replace(/\s+/g, '').toUpperCase();
       current = null;                       // area / give-back lines carry nothing to fill
@@ -5990,7 +6008,7 @@ function parseCustomerDetails(text) {
   }
   // A code typed anywhere, e.g. "I have ALEEM10"
   if (!out.code) { const c = String(text || '').match(/\b([A-Z]{3,12}10)\b/); if (c) out.code = c[1]; }
-  if (!out.availableFrom) out.availableFrom = parseAvailFrom(text);
+  if (!out.availableFrom) out.availableFrom = parseAvailFrom(lines.filter(l => !CLEAR_BY.test(l)).join('\n'));
   out.name = out.name.replace(/\s+/g, ' ').trim();
   out.address = out.address.split('\n').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
   return out;
@@ -6019,13 +6037,19 @@ function fillFromPaste() {
     filled.push('code ' + d.code + ' ($10 fee)');
   }
   if (d.express) {
-    document.getElementById('b-express').checked = true;
+    document.getElementById('b-express').value = d.expressFee || '';
     syncExpressAsk();
-    filled.push('Express (+$' + EXPRESS_FEE + ', pick the day you agree on)');
+    if (d.expressFee) filled.push('Express (+$' + d.expressFee + ', pick a day' + (d.expressWhen ? ' ' + esc(d.expressWhen) : '') + ')');
+  } else if (d.date) {
+    // a message for an ordinary date: no Express left over from the one before
+    document.getElementById('b-express').value = '';
+    syncExpressAsk();
   }
   const missing = ['name', 'phone', 'address'].filter(x => !filled.includes(x));
   note.innerHTML = (filled.length ? '&#10003; Filled ' + filled.join(', ') + '. Please check them.' : 'Could not read the details. Please fill them in below.')
-    + (filled.length && missing.length ? ' <span style="color:#B26A00;">No ' + missing.join(' or ') + ' found.</span>' : '');
+    + (filled.length && missing.length ? ' <span style="color:#B26A00;">No ' + missing.join(' or ') + ' found.</span>' : '')
+    + (d.express && !d.expressFee ? ' <span style="color:#B26A00;">Express has no price in the message: tap +$20 or +$50.</span>' : '')
+    + (d.clearBy ? ' <strong>Must be cleared by: ' + esc(d.clearBy) + '</strong>' : '');
   note.classList.remove('hidden');
 }
 
@@ -6155,7 +6179,7 @@ async function saveBooking() {
     ? document.getElementById('b-referral').value.trim()
     : referralSel).toUpperCase();
   const customerType = getToggle('toggle-customer-type') || 'Home';
-  const express = document.getElementById('b-express').checked ? EXPRESS_FEE : 0;
+  const express = Math.max(0, parseFloat(document.getElementById('b-express').value) || 0);
 
   if (!name || !address || !date) {
     toast('Please fill in name, address, and date');
@@ -6164,11 +6188,14 @@ async function saveBooking() {
 
   const bookings = getBookings();
   const newId = 'b_' + Date.now();
-  if (express) rememberExpress([newId], express);
+  // The sheet has no Express column: Booking Fee holds both from the start, so
+  // the charge is there on every phone, not only the one that made the booking
+  const feeWithExpress = fee + express;
+  if (express) rememberExpress([newId], express, true);
   bookings.push({
     id: newId,
     orderNum, name, phone, address, email, date, time, availableFrom,
-    bookingFee: fee,
+    bookingFee: feeWithExpress,
     bookingPaid: paid,
     referral: referral,
     customerType: customerType,
@@ -6178,7 +6205,7 @@ async function saveBooking() {
 
   // Sync to Google Sheet
   document.getElementById('sync-overlay').style.display = 'flex';
-  const sheetRow = await syncNewBookingToSheet({ orderNum, name, phone, address, email, date, time, availableFrom, bookingFee: fee, bookingPaid: paid, referral: referral });
+  const sheetRow = await syncNewBookingToSheet({ orderNum, name, phone, address, email, date, time, availableFrom, bookingFee: feeWithExpress, bookingPaid: paid, referral: referral });
   // Link the local booking to its sheet row so completing it updates that row
   // in place instead of appending a duplicate "Completed" row
   if (sheetRow) {
@@ -6188,7 +6215,7 @@ async function saveBooking() {
       justAdded.row = sheetRow;
       saveBookings(linked);
     }
-    if (express) rememberExpress(['row_' + sheetRow], express);
+    if (express) rememberExpress(['row_' + sheetRow], express, true);
   }
   document.getElementById('sync-overlay').style.display = 'none';
 
@@ -6203,7 +6230,7 @@ async function saveBooking() {
   document.getElementById('b-time').value = '';
   clearAvail('b');
   document.getElementById('b-fee').value = '20';
-  document.getElementById('b-express').checked = false;
+  document.getElementById('b-express').value = '';
   syncExpressAsk();
   setToggle('toggle-booking-paid', 'No');
   setToggle('toggle-customer-type', 'Home');
@@ -9669,24 +9696,52 @@ function payNowTarget(to) {
 }
 
 /* ── Express collection ───────────────────────────────────
-   11 Dec 2026: Hambali added Express (collected within 3 days) to the booking
-   pages at +$20; discount codes don't touch it. The sheet has no Express
-   column, so the phone remembers which bookings are Express (by booking id
-   and sheet row), and a saved collection writes "Express: $20" in its notes
-   with the $20 added into Booking Fee. */
-const EXPRESS_FEE = 20;
-function rememberExpress(keys, amount) {
+   Added on top of the booking fee; discount codes don't touch it. Since
+   28 Dec 2026 (Hambali): +$50 for the next 7 days, +$20 to move up the queue
+   into a later week that is full. The website message carries the amount.
+   The sheet has no Express column, so Booking Fee holds both: a $10 fee with
+   +$50 is saved as $60. Fees are only ever $0, $10 or $20, so an open booking
+   at $30, $40, $50, $60 or $70 shows how much of it is Express on any phone.
+   This phone also remembers the amount (by booking id and sheet row), and a
+   saved collection writes "Express: $50" in its notes. Bookings made before
+   28 Dec were saved with the fee alone; the phone's record still covers them. */
+const EXPRESS_FEES = { week: 50, queue: 20 };
+const EXPRESS_IN_FEE = { 30: 20, 40: 20, 50: 50, 60: 50, 70: 50 };
+function rememberExpress(keys, amount, inFee) {
   const map = safeParse('sr_express', {});
-  keys.forEach(k => { if (k) map[k] = amount; });
+  keys.forEach(k => { if (k) map[k] = inFee ? { amount, inFee: true } : amount; });
   safeStore.setItem('sr_express', JSON.stringify(map));
+}
+function expressRecord(b) {
+  const map = safeParse('sr_express', {});
+  return map[b.id] || (b.row ? map['row_' + b.row] : 0) || 0;
+}
+// How much of an open booking's Booking Fee is the Express add-on
+function expressInFee(b) {
+  if (!b || b.status === 'Completed') return 0;
+  const fee = Number(b.bookingFee) || 0, v = expressRecord(b);
+  if (v && v.inFee && fee >= v.amount) return Number(v.amount) || 0;
+  return EXPRESS_IN_FEE[fee] || 0;
 }
 function expressFor(b) {
   if (!b) return 0;
-  const map = safeParse('sr_express', {});
-  const v = map[b.id] || (b.row ? map['row_' + b.row] : 0);
-  if (v) return Number(v) || 0;
+  const inFee = expressInFee(b);
+  if (inFee) return inFee;
+  const v = expressRecord(b);
+  if (v) return Number(v.amount || v) || 0;
   const m = String(b.notes || '').match(/Express:\s*\$([\d.]+)/i);
   return m ? Number(m[1]) || 0 : 0;
+}
+// The +$20 and +$50 buttons on New Booking ('b') and the collection form ('c').
+// Tapping the one that is on takes Express off again.
+function tapExpress(form, amount) {
+  const el = document.getElementById(form + '-express');
+  el.value = Number(el.value) === amount ? '' : amount;
+  if (form === 'b') syncExpressAsk(); else syncExpressQuick(form);
+}
+function syncExpressQuick(form) {
+  const el = document.getElementById(form + '-express');
+  el.parentElement.querySelectorAll('.tip-quick').forEach(b => b.classList.toggle('active', b.textContent === '+$' + (Number(el.value) || 0)));
 }
 
 /* ── Express slot check ───────────────────────────────────
@@ -9727,11 +9782,12 @@ function expressSlotMsg(name, date, time) {
   msg += `Let me know. JazakAllahu khairan!`;
   return msg;
 }
-// New Booking: the button shows only while Express is ticked
+// New Booking: the button shows only while Express has an amount
 function syncExpressAsk() {
   const btn = document.getElementById('b-express-ask');
   const box = document.getElementById('b-express');
-  if (btn && box) btn.classList.toggle('hidden', !box.checked);
+  if (btn && box) btn.classList.toggle('hidden', !(Number(box.value) > 0));
+  if (box) syncExpressQuick('b');
 }
 /* New Booking, Express: opens the customer's WhatsApp chat with the slot
    question and saves nothing; the form stays as it is. 17 Dec 2026, his words:
