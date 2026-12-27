@@ -5930,28 +5930,30 @@ function parseAvailFrom(text) {
 }
 
 function parseCustomerDetails(text) {
-  const out = { name: '', phone: '', address: '', date: '', slot: '', code: '', availableFrom: '', express: false, expressFee: 0, expressWhen: '', clearBy: '' };
+  const out = { name: '', phone: '', address: '', date: '', slot: '', code: '', availableFrom: '', express: false, expressFee: 0, expressWhen: '', clearBy: '', confidential: /^\W*hi shredrite\b.*\bbook a confidential document\b/im.test(String(text || '')) };
   // Booking lines from the website's WhatsApp message (or typed the same way)
   const BOOK = /^(date|tarikh|time|slot|masa|discount\s*code|promo\s*code|code|area|masjid\s*give-?back|give-?back)\s*[:\-]\s*(.*)$/i;
   const PHONE = /(?:\+?65[\s-]?)?([689]\d{3})[\s-]?(\d{4})(?!\d)/;
   const LABEL = /^(name|nama|phone(?:\s*(?:no|number|num))?\.?|contact(?:\s*(?:no|number))?\.?|mobile(?:\s*(?:no|number))?\.?|hp(?:\s*no)?\.?|h\/p|tel(?:ephone)?\.?|no\.?\s*(?:tel|hp|phone)|address|addr\.?|alamat)\s*[:\-]\s*(.*)$/i;
+  // "Must be cleared by: 5 Jan" from the website's Express option, often left
+  // blank. Kept away from the name, the address and the "free from" time.
+  const CLEAR_BY = /^must be cleared by\s*[:\-]?\s*(.*)$/i;
+  const DAY_ONLY = /^\d{1,2}(st|nd|rd|th)?\s*[\/.\s-]\s*(\d{1,2}|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?)\b(?!\s*\d{5})/i;
   const lines = String(text || '').replace(/\r/g, '').split('\n')
     // a line copied with WhatsApp's "[30/09, 10:15 am] Sender:" prefix
     .map(l => l.replace(/^\[[^\]]*\]\s*[^:]{1,40}:\s*/, '').replace(/^[\s*_~•-]+|[\s*_~]+$/g, '').trim())
     .filter(Boolean)
     // our own question, and any other question line, is not customer data
-    .filter(l => !/\?\s*$/.test(l) && !/^(may i|can i|could i|kindly|please (provide|share|send))/i.test(l))
+    .filter(l => CLEAR_BY.test(l) || !/\?\s*$/.test(l) && !/^(may i|can i|could i|kindly|please (provide|share|send))/i.test(l))
     // the website's opening line, and its "My details:" heading
-    .filter(l => !/^(assalamualaikum|salam)\b.*\b(book|collection)\b/i.test(l) && !/^hi shredrite\b.*\bbook\b/i.test(l) && !/^\*?my details\s*:?\*?$/i.test(l));
+    .filter(l => !/^(assalamualaikum|salam)\b.*\b(book|collection)\b/i.test(l) && !/^hi shredrite\b.*\bbook a confidential document\b/i.test(l) && !/^\*?my details\s*:?\*?$/i.test(l));
 
-  // "Must be cleared by: 5 Jan" from the website's Express option, often left
-  // blank. Kept away from the name, the address and the "free from" time.
-  const CLEAR_BY = /^must be cleared by\s*[:\-]?\s*(.*)$/i;
-  let labelled = false, current = null;
+  let labelled = false, current = null, clearNext = false;
   const loose = [];
   lines.forEach(l => {
     const cb = l.match(CLEAR_BY);
-    if (cb) { out.clearBy = cb[1].trim(); current = null; return; }
+    if (cb) { out.clearBy = cb[1].trim(); clearNext = !out.clearBy; current = null; return; }
+    if (clearNext) { clearNext = false; if (DAY_ONLY.test(l)) { out.clearBy = l; return; } }
     // A line about when they are home ("only free after 2pm") is not a name or address
     if (AVAIL_RE.test(l) && !/\d{6}|\d{8}/.test(l.replace(/[\s-]/g, ''))) {
       out.availableFrom = parseAvailFrom(l) || out.availableFrom;
@@ -6008,12 +6010,20 @@ function parseCustomerDetails(text) {
   }
   // A code typed anywhere, e.g. "I have ALEEM10"
   if (!out.code) { const c = String(text || '').match(/\b([A-Z]{3,12}10)\b/); if (c) out.code = c[1]; }
-  if (!out.availableFrom) out.availableFrom = parseAvailFrom(lines.filter(l => !CLEAR_BY.test(l)).join('\n'));
+  if (!out.availableFrom) out.availableFrom = parseAvailFrom(String(text || '').split('\n').filter(l => !/must be cleared by/i.test(l) && l.trim() !== out.clearBy).join('\n'));
   out.name = out.name.replace(/\s+/g, ' ').trim();
   out.address = out.address.split('\n').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
   return out;
 }
 
+// An Express message with its price missing: the first Save stops to ask
+let _expressUnpriced = false, _pastedDate = '';
+function expressPriceMissing() {
+  if (!_expressUnpriced || Number(document.getElementById('b-express').value) > 0) return false;
+  _expressUnpriced = false;
+  toast('Express has no price. Tap +$20 or +$50, or save again without it');
+  return true;
+}
 function fillFromPaste() {
   const box = document.getElementById('b-paste');
   const note = document.getElementById('b-paste-note');
@@ -6023,7 +6033,11 @@ function fillFromPaste() {
   if (d.name) { document.getElementById('b-name').value = d.name; filled.push('name'); }
   if (d.phone) { document.getElementById('b-phone').value = d.phone; filled.push('phone'); }
   if (d.address) { document.getElementById('b-address').value = d.address; filled.push('address'); }
-  if (d.date) { document.getElementById('b-date').value = d.date; filled.push('date'); }
+  if (d.date) { document.getElementById('b-date').value = _pastedDate = d.date; filled.push('date'); }
+  else if (d.express && _pastedDate && document.getElementById('b-date').value === _pastedDate) {
+    // an Express message: no day or slot left over from the one before
+    document.getElementById('b-date').value = document.getElementById('b-time').value = _pastedDate = '';
+  }
   if (d.slot) { document.getElementById('b-time').value = d.slot; filled.push(d.slot === '09:00' ? 'morning slot' : 'afternoon slot'); }
   if (d.availableFrom) { document.getElementById('b-avail').value = d.availableFrom; onAvailChange('b'); filled.push('available from ' + formatTime(d.availableFrom)); }
   if (d.code) {
@@ -6035,7 +6049,13 @@ function fillFromPaste() {
     // every code gives $10 off the $20 booking fee
     document.getElementById('b-fee').value = '10';
     filled.push('code ' + d.code + ' ($10 fee)');
+  } else if (d.confidential) {
+    // the confidential page has no code: no $10 fee left over from the one before
+    document.getElementById('b-referral-select').value = '';
+    onDiscountCodeChange();
+    document.getElementById('b-fee').value = '20';
   }
+  if (d.express || d.date) _expressUnpriced = d.express && !d.expressFee;
   if (d.express) {
     document.getElementById('b-express').value = d.expressFee || '';
     syncExpressAsk();
@@ -6103,6 +6123,7 @@ function sendConfirmationAndSave() {
   const address = document.getElementById('b-address').value.trim();
   const date = document.getElementById('b-date').value;
   if (!name || !address || !date) { toast('Please fill in name, address, and date'); return; }
+  if (expressPriceMissing()) return;
   const url = bookingWaUrl('confirm');   // read before the form is cleared
   if (!url) return;
   guardSave(saveBooking);
@@ -6185,6 +6206,7 @@ async function saveBooking() {
     toast('Please fill in name, address, and date');
     return;
   }
+  if (expressPriceMissing()) return;
 
   const bookings = getBookings();
   const newId = 'b_' + Date.now();
@@ -6231,6 +6253,7 @@ async function saveBooking() {
   clearAvail('b');
   document.getElementById('b-fee').value = '20';
   document.getElementById('b-express').value = '';
+  _expressUnpriced = false;
   syncExpressAsk();
   setToggle('toggle-booking-paid', 'No');
   setToggle('toggle-customer-type', 'Home');
@@ -9728,15 +9751,17 @@ function expressFor(b) {
   const inFee = expressInFee(b);
   if (inFee) return inFee;
   const v = expressRecord(b);
+  // saved inside the fee, but the fee is lower now: Express was taken off
+  if (v && v.inFee && b.status !== 'Completed') return 0;
   if (v) return Number(v.amount || v) || 0;
   const m = String(b.notes || '').match(/Express:\s*\$([\d.]+)/i);
   return m ? Number(m[1]) || 0 : 0;
 }
 // The +$20 and +$50 buttons on New Booking ('b') and the collection form ('c').
-// Tapping the one that is on takes Express off again.
+// To take Express off, clear the box.
 function tapExpress(form, amount) {
   const el = document.getElementById(form + '-express');
-  el.value = Number(el.value) === amount ? '' : amount;
+  el.value = amount;
   if (form === 'b') syncExpressAsk(); else syncExpressQuick(form);
 }
 function syncExpressQuick(form) {
