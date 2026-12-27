@@ -5942,7 +5942,7 @@ function parseCustomerDetails(text) {
     // our own question, and any other question line, is not customer data
     .filter(l => !/\?\s*$/.test(l) && !/^(may i|can i|could i|kindly|please (provide|share|send))/i.test(l))
     // the website's opening line, and its "My details:" heading
-    .filter(l => !/^(assalamualaikum|salam)\b.*\b(book|collection)\b/i.test(l) && !/^\*?my details\s*:?\*?$/i.test(l));
+    .filter(l => !/^(assalamualaikum|salam)\b.*\b(book|collection)\b/i.test(l) && !/^hi shredrite\b.*\bbook\b/i.test(l) && !/^\*?my details\s*:?\*?$/i.test(l));
 
   // "Must be cleared by: 5 Jan" from the website's Express option, often left
   // blank. Kept away from the name, the address and the "free from" time.
