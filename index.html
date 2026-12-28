@@ -2010,7 +2010,8 @@ textarea.form-input {
 
       <div class="form-group">
         <label class="form-label">Booking Fee ($)</label>
-        <input type="number" class="form-input" id="b-fee" value="20" inputmode="decimal" step="1" min="0">
+        <input type="number" class="form-input" id="b-fee" value="20" inputmode="decimal" step="1" min="0" oninput="_feeTyped = this.value !== ''">
+        <div class="form-hint">Becomes $10 when you pick a code. A fee you type yourself stays.</div>
       </div>
 
       <div class="form-group">
@@ -2037,7 +2038,7 @@ textarea.form-input {
 
       <div class="form-group">
         <label class="form-label">Discount Code (optional)</label>
-        <select class="form-input" id="b-referral-select" onchange="onDiscountCodeChange()">
+        <select class="form-input" id="b-referral-select" onchange="onDiscountCodeChange(); syncFeeToCode()">
           <option value="">None</option>
           <option value="ALEEM10">ALEEM10</option>
           <option value="KHALID10">KHALID10</option>
@@ -2048,7 +2049,7 @@ textarea.form-input {
           <option value="SEMBAWANG10">SEMBAWANG10</option>
           <option value="OTHER">Other (key in below)</option>
         </select>
-        <input type="text" class="form-input hidden" id="b-referral" placeholder="Type discount code" style="text-transform:uppercase;margin-top:8px;">
+        <input type="text" class="form-input hidden" id="b-referral" placeholder="Type discount code" style="text-transform:uppercase;margin-top:8px;" oninput="syncFeeToCode()">
       </div>
 
       <div class="wa-ask-grid">
@@ -2769,7 +2770,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-28.3';
+const APP_VERSION = '2026-12-28.4';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -5882,6 +5883,19 @@ function onDiscountCodeChange() {
   if (sel !== 'OTHER') manual.value = '';
 }
 
+// A code picked by hand sets the same $10 fee as a pasted message, and taking
+// the code off puts $20 back. A fee typed in by hand is never changed. "Other"
+// goes by the typed code: the same shape of code a pasted message is read for.
+let _feeTyped = false;
+function standardFee() {
+  const sel = document.getElementById('b-referral-select').value;
+  const typed = document.getElementById('b-referral').value.trim();
+  return (sel === 'OTHER' ? /^[A-Z]{3,12}10$/i.test(typed) : !!sel) ? 10 : 20;
+}
+function syncFeeToCode() {
+  if (!_feeTyped) document.getElementById('b-fee').value = standardFee();
+}
+
 // Customer details as they come back on WhatsApp. Two shapes turn up:
 //   Norlela / BLK 767 #18-225 / BEDOK RESERVOIR VIEW 470767             (no labels)
 //   Name: Mdm Liza / Phone number: 81288624 / Address: Blk 289 ...      (labelled)
@@ -6048,13 +6062,13 @@ function fillFromPaste() {
     onDiscountCodeChange();
     if (!known) document.getElementById('b-referral').value = d.code;
     // every code gives $10 off the $20 booking fee
-    document.getElementById('b-fee').value = '10';
+    document.getElementById('b-fee').value = '10'; _feeTyped = false;
     filled.push('code ' + d.code + ' ($10 fee)');
   } else if (d.confidential) {
     // the confidential page has no code: no $10 fee left over from the one before
     document.getElementById('b-referral-select').value = '';
     onDiscountCodeChange();
-    document.getElementById('b-fee').value = '20';
+    document.getElementById('b-fee').value = '20'; _feeTyped = false;
   }
   if (d.express || d.date) _expressUnpriced = d.express && !d.expressFee;
   if (d.express) {
@@ -6194,7 +6208,7 @@ async function saveBooking() {
   const time = document.getElementById('b-time').value;
   const availableFrom = document.getElementById('b-avail').value || '';
   const feeRaw = document.getElementById('b-fee').value;
-  const fee = feeRaw === '' ? 20 : (parseFloat(feeRaw) || 0);
+  const fee = feeRaw === '' ? standardFee() : (parseFloat(feeRaw) || 0);
   const paid = getToggle('toggle-booking-paid') || 'No';
   const referralSel = document.getElementById('b-referral-select').value;
   const referral = (referralSel === 'OTHER'
@@ -6252,7 +6266,7 @@ async function saveBooking() {
   document.getElementById('b-date').value = '';
   document.getElementById('b-time').value = '';
   clearAvail('b');
-  document.getElementById('b-fee').value = '20';
+  document.getElementById('b-fee').value = '20'; _feeTyped = false;
   document.getElementById('b-express').value = '';
   _expressUnpriced = false;
   syncExpressAsk();
