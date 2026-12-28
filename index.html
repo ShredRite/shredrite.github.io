@@ -2339,7 +2339,7 @@ textarea.form-input {
 
         <div id="rev-referral-section" class="hidden" style="order:90;background:var(--white);padding:14px;border-radius:var(--radius-md);border:1px solid var(--grey-100);margin-bottom:16px;">
           <div style="font-size:13px;font-weight:700;color:var(--navy);margin-bottom:8px;">Referral Give-Back</div>
-          <p style="font-size:11px;color:var(--grey-400);margin-bottom:8px;">Give-back = $10 per booking + $1 per kg of kitab/books (frames and others excluded). Mosque partnership codes only. Paid at the end of each month, so the current month is not included until then.</p>
+          <p style="font-size:11px;color:var(--grey-400);margin-bottom:8px;">Give-back = $10 per booking + $1 per kg of kitab/books (frames and others excluded), or $2.50 per kg for masjid drop-offs. Mosque partnership codes only. Paid at the end of each month, so the current month is not included until then.</p>
           <table style="width:100%;font-size:12px;border-collapse:collapse;" id="rev-referral-table"></table>
           <div id="rev-referral-insight"></div>
         </div>
@@ -2769,7 +2769,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-28.2';
+const APP_VERSION = '2026-12-28.3';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -8498,7 +8498,7 @@ function presentSlides() {
     { t: 'Where we stand', s: '',
       n: [html(quad([
         { t: 'Strengths', c: '#1B5E3A', n: [
-          'Two mosque partners already running',
+          MOSQUE_PARTNERS.length + ' mosque partners already running',
           'We collect Jawi books and are paid per kg, with Perikatan Tulisan Jawi Singapura',
           'High-grade industrial micro-shredder (P-5 security level)',
           'Clear, automated booking process'] },
