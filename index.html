@@ -1730,11 +1730,12 @@ textarea.form-input {
         <input type="number" id="c-discount" inputmode="decimal" step="1" min="0" placeholder="0" value="">
       </div>
 
-      <div class="discount-row" style="margin-top:8px;">
+      <div class="discount-row" style="margin-top:8px;flex-wrap:wrap;">
         <label>Express ($)</label>
-        <input type="number" id="c-express" inputmode="decimal" step="1" min="0" placeholder="0" value="" style="min-width:0;" oninput="syncExpressQuick('c')">
-        <button type="button" class="tip-quick" style="flex:none;padding:8px 10px;" onclick="tapExpress('c', EXPRESS_FEES.queue)">+$20</button>
-        <button type="button" class="tip-quick" style="flex:none;padding:8px 10px;" onclick="tapExpress('c', EXPRESS_FEES.week)">+$50</button>
+        <input type="number" id="c-express" inputmode="decimal" step="1" min="0" placeholder="0" value="" style="flex:1 1 calc(100% - 110px);min-width:0;" oninput="syncExpressQuick('c')">
+        <button type="button" class="tip-quick" style="padding:8px 0;" onclick="tapExpress('c', EXPRESS_FEES.queue)">+$20</button>
+        <button type="button" class="tip-quick" style="padding:8px 0;" onclick="tapExpress('c', EXPRESS_FEES.next)">+$35</button>
+        <button type="button" class="tip-quick" style="padding:8px 0;" onclick="tapExpress('c', EXPRESS_FEES.week)">+$50</button>
       </div>
 
       <label class="express-tick" for="c-packing" style="margin-top:8px;">
@@ -2019,9 +2020,10 @@ textarea.form-input {
         <div style="display:flex;gap:8px;align-items:center;">
           <input type="number" class="form-input" id="b-express" inputmode="decimal" step="1" min="0" placeholder="0" value="" style="flex:1;min-width:0;" oninput="syncExpressAsk()">
           <button type="button" class="tip-quick" style="flex:none;padding:11px 14px;" onclick="tapExpress('b', EXPRESS_FEES.queue)">+$20</button>
+          <button type="button" class="tip-quick" style="flex:none;padding:11px 14px;" onclick="tapExpress('b', EXPRESS_FEES.next)">+$35</button>
           <button type="button" class="tip-quick" style="flex:none;padding:11px 14px;" onclick="tapExpress('b', EXPRESS_FEES.week)">+$50</button>
         </div>
-        <div class="form-hint">+$50 within 7 days, +$20 for a later full week. Codes don't discount it.</div>
+        <div class="form-hint">+$50 within 7 days, +$35 for the week after, +$20 for later weeks. Codes don't discount it.</div>
       </div>
 
       <label class="form-label">Booking Paid?</label>
@@ -2770,7 +2772,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzrdWc8I7v6OKdR
 // new deploys never arrive on their own. The app polls GitHub Pages for a
 // newer build and offers a one-tap refresh (never auto-reloads, so an
 // in-progress collection is never lost).
-const APP_VERSION = '2026-12-28.4';
+const APP_VERSION = '2026-12-31.1';
 
 function showUpdateBanner() {
   if (document.getElementById('update-banner')) return;
@@ -6036,7 +6038,7 @@ let _expressUnpriced = false, _pastedDate = '';
 function expressPriceMissing() {
   if (!_expressUnpriced || Number(document.getElementById('b-express').value) > 0) return false;
   _expressUnpriced = false;
-  toast('Express has no price. Tap +$20 or +$50, or save again without it');
+  toast('Express has no price. Tap +$20, +$35 or +$50, or save again without it');
   return true;
 }
 function fillFromPaste() {
@@ -6083,7 +6085,7 @@ function fillFromPaste() {
   const missing = ['name', 'phone', 'address'].filter(x => !filled.includes(x));
   note.innerHTML = (filled.length ? '&#10003; Filled ' + filled.join(', ') + '. Please check them.' : 'Could not read the details. Please fill them in below.')
     + (filled.length && missing.length ? ' <span style="color:#B26A00;">No ' + missing.join(' or ') + ' found.</span>' : '')
-    + (d.express && !d.expressFee ? ' <span style="color:#B26A00;">Express has no price in the message: tap +$20 or +$50.</span>' : '')
+    + (d.express && !d.expressFee ? ' <span style="color:#B26A00;">Express has no price in the message: tap +$20, +$35 or +$50.</span>' : '')
     + (d.clearBy ? ' <strong>Must be cleared by: ' + esc(d.clearBy) + '</strong>' : '');
   note.classList.remove('hidden');
 }
@@ -9736,16 +9738,17 @@ function payNowTarget(to) {
 
 /* ── Express collection ───────────────────────────────────
    Added on top of the booking fee; discount codes don't touch it. Since
-   28 Dec 2026 (Hambali): +$50 for the next 7 days, +$20 to move up the queue
-   into a later week that is full. The website message carries the amount.
+   31 Dec 2026 (Hambali): +$50 for the next 7 days, +$35 for the week after,
+   +$20 for later weeks. The website message carries the amount.
    The sheet has no Express column, so Booking Fee holds both: a $10 fee with
    +$50 is saved as $60. Fees are only ever $0, $10 or $20, so an open booking
-   at $30, $40, $50, $60 or $70 shows how much of it is Express on any phone.
+   at $30, $35, $40, $45, $50, $55, $60 or $70 shows how much of it is Express
+   on any phone.
    This phone also remembers the amount (by booking id and sheet row), and a
    saved collection writes "Express: $50" in its notes. Bookings made before
    28 Dec were saved with the fee alone; the phone's record still covers them. */
-const EXPRESS_FEES = { week: 50, queue: 20 };
-const EXPRESS_IN_FEE = { 30: 20, 40: 20, 50: 50, 60: 50, 70: 50 };
+const EXPRESS_FEES = { week: 50, next: 35, queue: 20 };
+const EXPRESS_IN_FEE = { 30: 20, 35: 35, 40: 20, 45: 35, 50: 50, 55: 35, 60: 50, 70: 50 };
 function rememberExpress(keys, amount, inFee) {
   const map = safeParse('sr_express', {});
   keys.forEach(k => { if (k) map[k] = inFee ? { amount, inFee: true } : amount; });
@@ -9773,7 +9776,7 @@ function expressFor(b) {
   const m = String(b.notes || '').match(/Express:\s*\$([\d.]+)/i);
   return m ? Number(m[1]) || 0 : 0;
 }
-// The +$20 and +$50 buttons on New Booking ('b') and the collection form ('c').
+// The +$20, +$35 and +$50 buttons on New Booking ('b') and the collection form ('c').
 // To take Express off, clear the box.
 function tapExpress(form, amount) {
   const el = document.getElementById(form + '-express');
